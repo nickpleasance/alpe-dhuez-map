@@ -110,46 +110,59 @@ export const RUN_LAYER_FILTERS: Record<string, FilterSpecification> = {
   'runs-line-unknown': ['all', isLine, ['!', isKnownGrade]],
   'runs-hit': isLine,
   'runs-label': ['all', isLine, ['has', 'name']],
-  'headline-marker': ['!=', ['get', 'kind'], 'lift'],
+  'video-marker': ['all', ['!=', ['get', 'kind'], 'lift'], ['!', isHeadline]],
+  'headline-marker': ['all', ['!=', ['get', 'kind'], 'lift'], isHeadline],
 };
 
-/** Canvas-drawn ▶ badges: a coloured disc with a ring and a white triangle. */
+/**
+ * Canvas-drawn ▶ badges: a coloured disc with a ring, a white triangle and a
+ * soft drop shadow, so they stand out on the white snow.
+ *   play-{grade}      every run with a video (white ring)
+ *   play-{grade}-top  headline runs (bigger, gold ring)
+ *   play-lift         Télécentre
+ */
 export function addPlayIcons(map: import('maplibre-gl').Map): void {
+  const ratio = 3; // crisp on 3x phone screens
   const make = (fill: string, ring: string, size: number, ringWidth: number) => {
-    const ratio = 2;
-    const px = size * ratio;
+    const shadow = 3; // room around the disc for the shadow
+    const px = (size + shadow * 2) * ratio;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = px;
     const ctx = canvas.getContext('2d')!;
-    const r = px / 2;
+    const c = px / 2;
+    const r = (size / 2) * ratio;
+    ctx.save();
+    ctx.shadowColor = 'rgba(20, 30, 50, 0.45)';
+    ctx.shadowBlur = 4 * ratio;
+    ctx.shadowOffsetY = 1 * ratio;
     ctx.beginPath();
-    ctx.arc(r, r, r - ringWidth * ratio * 0.5 - 1, 0, Math.PI * 2);
+    ctx.arc(c, c, r, 0, Math.PI * 2);
+    ctx.fillStyle = ring;
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(c, c, r - ringWidth * ratio, 0, Math.PI * 2);
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.lineWidth = ringWidth * ratio;
-    ctx.strokeStyle = ring;
-    ctx.stroke();
     // triangle, nudged right so it looks optically centred
-    const t = px * 0.2;
+    const t = r * 0.4;
     ctx.beginPath();
-    ctx.moveTo(r - t * 0.75, r - t);
-    ctx.lineTo(r + t * 1.15, r);
-    ctx.lineTo(r - t * 0.75, r + t);
+    ctx.moveTo(c - t * 0.75, c - t);
+    ctx.lineTo(c + t * 1.15, c);
+    ctx.lineTo(c - t * 0.75, c + t);
     ctx.closePath();
     ctx.fillStyle = '#ffffff';
     ctx.fill();
-    return { image: ctx.getImageData(0, 0, px, px), pixelRatio: ratio };
+    return ctx.getImageData(0, 0, px, px);
   };
+  const add = (id: string, img: ImageData) => map.addImage(id, img, { pixelRatio: ratio });
   for (const g of GRADES) {
-    const { image, pixelRatio } = make(GRADE_COLORS[g], GLOW_COLOR, 26, 2.5);
-    map.addImage(`play-${g}`, image, { pixelRatio });
+    add(`play-${g}`, make(GRADE_COLORS[g], '#ffffff', 24, 2.5));
+    add(`play-${g}-top`, make(GRADE_COLORS[g], TELECENTRE_COLOR, 32, 3));
   }
-  const unknown = make(UNKNOWN_RUN, GLOW_COLOR, 26, 2.5);
-  map.addImage('play-unknown', unknown.image, { pixelRatio: unknown.pixelRatio });
-  const mini = make('#2b3038', '#ffffff', 16, 1.5);
-  map.addImage('play-mini', mini.image, { pixelRatio: mini.pixelRatio });
-  const lift = make('#2b3038', TELECENTRE_COLOR, 24, 2.5);
-  map.addImage('play-lift', lift.image, { pixelRatio: lift.pixelRatio });
+  add('play-unknown', make(UNKNOWN_RUN, '#ffffff', 24, 2.5));
+  add('play-unknown-top', make(UNKNOWN_RUN, TELECENTRE_COLOR, 32, 3));
+  add('play-lift', make('#2b3038', TELECENTRE_COLOR, 28, 3));
 }
 
 /** Show only the chosen grades. Ungraded runs only show when every chip is on. */
@@ -497,12 +510,6 @@ export const mapStyle: StyleSpecification = {
         'text-max-angle': 35,
         'text-padding': 3,
         'symbol-spacing': 260,
-        // small ▶ icon in front of the name when the run has a video
-        // (the label font has no ▶ glyph, so it's a canvas-drawn image)
-        'icon-image': ['case', ['has', 'videoId'], 'play-mini', ''],
-        'icon-anchor': 'right',
-        'icon-offset': [-2, 0],
-        'text-anchor': 'left',
       },
       // thick halo in the run's colour: reads like a little coloured tag
       paint: { 'text-color': '#ffffff', 'text-halo-color': gradeColor, 'text-halo-width': 2.4 },
@@ -546,15 +553,29 @@ export const mapStyle: StyleSpecification = {
       paint: { 'text-color': '#2b3038', 'text-halo-color': TELECENTRE_COLOR, 'text-halo-width': 2.5 },
     },
     {
-      // ▶ badge on headline runs (Sarenne, Le Tunnel), coloured by grade
+      // ▶ badge on every run with a video, coloured by grade. Where badges
+      // would overlap (zoomed out) some hide, and reappear as you zoom in.
+      // Above the text labels, so a badge wins over a run name.
+      id: 'video-marker',
+      type: 'symbol',
+      source: 'headline-points',
+      filter: RUN_LAYER_FILTERS['video-marker'],
+      layout: {
+        'icon-image': ['concat', 'play-', ['get', 'grade']],
+        'icon-padding': 3,
+        // longer runs first, so the big ones keep their badge when crowded
+        'symbol-sort-key': ['-', 0, ['coalesce', ['get', 'length'], 0]],
+      },
+    },
+    {
+      // bigger gold-ringed ▶ on the headline runs (Sarenne, Tunnel): always shown
       id: 'headline-marker',
       type: 'symbol',
       source: 'headline-points',
       filter: RUN_LAYER_FILTERS['headline-marker'],
       layout: {
-        'icon-image': ['concat', 'play-', ['get', 'grade']],
+        'icon-image': ['concat', 'play-', ['get', 'grade'], '-top'],
         'icon-allow-overlap': true,
-        'icon-ignore-placement': true,
       },
     },
   ],
@@ -571,4 +592,4 @@ export const mapStyle: StyleSpecification = {
 };
 
 /** Layers a tap can select, topmost first. */
-export const TAPPABLE_LAYERS = ['headline-marker', 'lifts-hit', 'runs-hit'];
+export const TAPPABLE_LAYERS = ['headline-marker', 'video-marker', 'lifts-hit', 'runs-hit'];

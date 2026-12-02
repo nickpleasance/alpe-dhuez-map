@@ -206,10 +206,10 @@ async function loadData() {
     console.warn('Télécentre lift not found in lifts.geojson');
   }
 
-  // One ▶ badge per headline run, on its longest segment.
+  // One ▶ badge per run that has a video, on its longest segment.
   const groups = new Map<string, Feat[]>();
   for (const f of runs.features) {
-    if (!f.properties.headline) continue;
+    if (!f.properties.videoId) continue;
     const key = `${f.properties.name}|${f.properties.grade}`;
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
@@ -217,9 +217,10 @@ async function loadData() {
   for (const feats of groups.values()) {
     const mid = midpoint(feats);
     if (mid) {
+      const length = feats.flatMap((f) => lineCoords(f.geometry)).reduce((s, c) => s + lineLength(c), 0);
       points.push({
         type: 'Feature',
-        properties: { ...feats[0].properties, kind: 'run' },
+        properties: { ...feats[0].properties, kind: 'run', length },
         geometry: { type: 'Point', coordinates: mid },
       });
     }
