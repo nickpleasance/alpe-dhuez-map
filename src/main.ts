@@ -93,14 +93,22 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--dock-h', `${Math.round(h)}px`);
 }).observe(dock);
 
-// Launch screen: fade out once the first full view has rendered (or after 8 s
-// on a very slow connection, so the app never looks stuck).
+// Launch screen: fade out once the first full view has rendered, but never
+// hold it more than 2 s after the map first draws (far-off tiles on a slow
+// connection can keep 'load' waiting), nor 8 s in total.
 const splash = document.getElementById('splash');
 const hideSplash = () => {
-  splash?.classList.add('hide');
-  setTimeout(() => splash?.remove(), 600);
+  if (!splash || splash.classList.contains('hide')) return;
+  splash.classList.add('hide');
+  setTimeout(() => splash.remove(), 600);
 };
 map.once('load', hideSplash);
+map.once('render', () => setTimeout(hideSplash, 2000));
+// Startup timing marks (DevTools > Performance, or performance.getEntriesByType('mark')).
+performance.mark('map-created');
+map.once('style.load', () => performance.mark('style-loaded'));
+map.once('render', () => performance.mark('first-render'));
+map.once('load', () => performance.mark('map-loaded'));
 
 // Once the map is fully in, boot the YouTube player in the background so the
 // first run tapped plays almost straight away. Skipped in data-saver mode.
