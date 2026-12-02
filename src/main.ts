@@ -14,7 +14,7 @@ import {
   type Grade,
 } from './mapStyle';
 import { hydrateIcons } from './icons';
-import { addPins, fetchPins } from './pins';
+import { addPins, closePinPopup, fetchPins } from './pins';
 import { closeSheet, openSheet, prewarmVideo, sheetInsets } from './sheet';
 
 type FC = GeoJSON.FeatureCollection<GeoJSON.Geometry, Record<string, any>>;
@@ -240,7 +240,15 @@ function highlight(features: Feat[]) {
   });
 }
 
+/** On phones the open legend covers much of the map: fold it when the map is used. */
+function foldLegendOnPhone() {
+  if (window.matchMedia('(min-width: 700px)').matches) return;
+  legend.classList.remove('open');
+  legendBtn.setAttribute('aria-expanded', 'false');
+}
+
 function select(kind: 'run' | 'lift', props: Record<string, any>) {
+  closePinPopup();
   const segs = segmentsOf(kind, props);
   const p = segs[0]?.properties ?? props;
   openSheet(
@@ -315,6 +323,9 @@ function frame(segs: Feat[], bounds: maplibregl.LngLatBounds) {
 map.on('click', (e) => {
   // Taps on a pin open its popup (handled by the marker); don't also select the run under it.
   if ((e.originalEvent.target as Element | null)?.closest?.('.maplibregl-marker')) return;
+  // Every tap on the map dismisses what was open before it.
+  closePinPopup();
+  foldLegendOnPhone();
   const r = 12; // generous touch radius
   const hits = map.queryRenderedFeatures(
     [
@@ -399,7 +410,10 @@ map.once('style.load', async () => {
   );
 
   await loadData();
-  const pins = await addPins(map, pinsReady);
+  const pins = await addPins(map, pinsReady, () => {
+    closeSheet();
+    foldLegendOnPhone();
+  });
 
   const shopsBtn = document.getElementById('shops-toggle') as HTMLButtonElement;
   shopsBtn.addEventListener('click', () => {
@@ -410,6 +424,7 @@ map.once('style.load', async () => {
 
   document.getElementById('home-btn')!.addEventListener('click', () => {
     closeSheet();
+    closePinPopup();
     map.flyTo({ ...HOME_VIEW, duration: 2000, essential: true });
   });
 });

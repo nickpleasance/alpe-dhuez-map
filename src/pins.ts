@@ -60,6 +60,15 @@ function popupContent(pin: Pin): HTMLElement {
   return box;
 }
 
+// Only one pin popup is open at a time.
+let openPopup: maplibregl.Popup | null = null;
+
+/** Close whichever pin popup is open (if any). */
+export function closePinPopup(): void {
+  openPopup?.remove();
+  openPopup = null;
+}
+
 export interface PinLayer {
   home: Pin;
   setShopsVisible(visible: boolean): void;
@@ -68,7 +77,15 @@ export interface PinLayer {
 /** Start the download early (main.ts calls this before the map exists). */
 export const fetchPins = (): Promise<{ pins: Pin[] }> => fetch(dataUrl('pins.json')).then((r) => r.json());
 
-export async function addPins(map: maplibregl.Map, data: Promise<{ pins: Pin[] }>): Promise<PinLayer> {
+/**
+ * @param onOpen called just before a pin's popup opens, so the caller can
+ *   dismiss everything else (run sheet, legend).
+ */
+export async function addPins(
+  map: maplibregl.Map,
+  data: Promise<{ pins: Pin[] }>,
+  onOpen: () => void,
+): Promise<PinLayer> {
   const { pins } = await data;
   const shopMarkers: maplibregl.Marker[] = [];
   const shown = new Set<maplibregl.Marker>();
@@ -95,15 +112,25 @@ export async function addPins(map: maplibregl.Map, data: Promise<{ pins: Pin[] }
     // Toggle the popup ourselves rather than with marker.setPopup(): MapLibre
     // ignores taps on a marker it considers covered (behind terrain/buildings),
     // which would make the apartment pin (always opaque) and any pin behind a
-    // building untappable. stopPropagation keeps the map's click (which closes
-    // popups and selects runs) from firing for the same tap.
+    // building untappable. stopPropagation keeps the map's click (which selects
+    // runs) from firing for the same tap, so dismissing the previous popup /
+    // sheet happens here instead.
     const popup = new maplibregl.Popup({ offset: pin.category === 'home' ? 88 : 46, maxWidth: '280px' }).setDOMContent(
       popupContent(pin),
     );
+    popup.on('close', () => {
+      if (openPopup === popup) openPopup = null;
+    });
     node.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (popup.isOpen()) popup.remove();
-      else popup.setLngLat(marker.getLngLat()).addTo(map);
+      if (popup.isOpen()) {
+        closePinPopup();
+        return;
+      }
+      closePinPopup();
+      onOpen();
+      popup.setLngLat(marker.getLngLat()).addTo(map);
+      openPopup = popup;
     });
 
     if (pin.category === 'shop') shopMarkers.push(marker);
