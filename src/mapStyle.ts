@@ -51,20 +51,15 @@ const C = {
   border: '#2b3038',
 };
 
-/** The local area as a polygon, for hiding labels that fall in the border. */
-const AREA_POLYGON: GeoJSON.Polygon = {
+// We're based in Alpe d'Huez, so the only place names shown are the resort
+// and its quarters (Vieil Alpe, Les Jeux, L'Éclose…), and the only peak is the
+// top of the ski area. Everything else (Huez, Villard-Reculas, Oz, the ~200
+// surrounding summits and passes) was noise.
+const RESORT: GeoJSON.Polygon = {
   type: 'Polygon',
-  coordinates: [
-    [
-      [AREA[0], AREA[1]],
-      [AREA[2], AREA[1]],
-      [AREA[2], AREA[3]],
-      [AREA[0], AREA[3]],
-      [AREA[0], AREA[1]],
-    ],
-  ],
+  coordinates: [[[6.054, 45.083], [6.092, 45.083], [6.092, 45.103], [6.054, 45.103], [6.054, 45.083]]],
 };
-const inArea: FilterSpecification = ['within', AREA_POLYGON];
+const SHOWN_PEAKS = ['Pic Blanc'];
 
 /** World polygon with the local area cut out: drawn as the dark border. */
 function outsideMask(): GeoJSON.Feature<GeoJSON.Polygon> {
@@ -461,8 +456,8 @@ export const mapStyle: StyleSpecification = {
       type: 'symbol',
       source: 'base',
       'source-layer': 'mountain_peak',
-      filter: ['all', ['==', ['get', 'class'], 'peak'], ['has', 'name'], ['has', 'ele'], inArea],
-      minzoom: 12,
+      filter: ['in', ['get', 'name'], ['literal', SHOWN_PEAKS]],
+      minzoom: 11,
       layout: {
         'text-field': ['concat', ['get', 'name'], '\n', ['to-string', ['get', 'ele']], ' m'],
         'text-font': ['Noto Sans Regular'],
@@ -478,8 +473,8 @@ export const mapStyle: StyleSpecification = {
       'source-layer': 'place',
       filter: [
         'all',
-        ['in', ['get', 'class'], ['literal', ['town', 'village', 'hamlet', 'suburb', 'neighbourhood']]],
-        inArea,
+        ['in', ['get', 'class'], ['literal', ['town', 'village', 'hamlet', 'suburb', 'neighbourhood', 'quarter']]],
+        ['within', RESORT],
       ],
       minzoom: 11,
       layout: {
