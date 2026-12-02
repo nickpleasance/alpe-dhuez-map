@@ -3,10 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#2b3038" />
+    <meta name="theme-color" content="#eef1f5" />
     <title>Alpe d'Huez Ski Map</title>
     <meta name="description" content="3D map of Alpe d'Huez: where we're staying, every run and lift by difficulty, and videos of the best runs." />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏔️</text></svg>" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+
+    <!-- Add to Home Screen: opens full-screen like an app -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Alpe d'Huez" />
+
+    <!-- Start the data + label-font downloads while the map script is still loading -->
+    <link rel="preload" href="data/runs.geojson" as="fetch" crossorigin />
+    <link rel="preload" href="data/lifts.geojson" as="fetch" crossorigin />
+    <link rel="preload" href="data/pins.json" as="fetch" crossorigin />
+    <link rel="preload" href="fonts/Noto%20Sans%20Regular/0-255.pbf" as="fetch" crossorigin />
+    <link rel="preload" href="fonts/Noto%20Sans%20Medium/0-255.pbf" as="fetch" crossorigin />
+
+    <!-- Video thumbnails + the background YouTube player -->
+    <link rel="preconnect" href="https://i.ytimg.com" />
+    <link rel="preconnect" href="https://www.youtube-nocookie.com" />
 
     <!-- Link preview (WhatsApp, iMessage, Slack…). og:image must be an absolute URL:
          VITE_SITE_URL is set in .env for local builds and by the deploy workflow. -->
@@ -20,18 +39,46 @@
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="3D satellite view of the Alpe d'Huez ski area with coloured runs" />
+    <meta property="og:image:alt" content="3D map of the Alpe d'Huez ski area with coloured runs" />
     <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- Launch screen styles inline, so it paints on the very first frame -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #eef1f5; }
+      #splash {
+        position: fixed; inset: 0; z-index: 50;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+        background: radial-gradient(120% 80% at 50% 0%, #ffffff 0%, #eef1f5 55%, #dfe5ec 100%);
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, 'Segoe UI', Roboto, sans-serif;
+        color: #1d1d1f;
+        transition: opacity 0.45s ease, visibility 0.45s;
+      }
+      #splash.hide { opacity: 0; visibility: hidden; }
+      #splash img { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 10px 30px rgba(30, 45, 70, 0.18); }
+      #splash .t { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; }
+      #splash .s { font-size: 14px; color: #6e6e73; margin-top: -8px; }
+      #splash .bar { width: 120px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.07); overflow: hidden; margin-top: 8px; }
+      #splash .bar i { display: block; width: 40%; height: 100%; border-radius: 2px; background: #1d1d1f; animation: slide 1.1s ease-in-out infinite; }
+      @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) { #splash .bar i { animation: none; width: 100%; opacity: 0.3; } }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <img src="apple-touch-icon.png" alt="" width="84" height="84" />
+      <div class="t">Alpe d'Huez</div>
+      <div class="s">Our ski map</div>
+      <div class="bar"><i></i></div>
+    </div>
+
     <div id="map"></div>
 
     <!-- Legend (folds away on phones) -->
-    <aside id="legend" class="panel" aria-label="Legend">
-      <button id="legend-toggle" class="legend-toggle" type="button" aria-expanded="false" aria-controls="legend-body">
-        <span>Key</span><span class="chev" aria-hidden="true">▾</span>
+    <aside id="legend" class="glass" aria-label="Legend">
+      <button id="legend-toggle" class="legend-toggle press" type="button" aria-expanded="false" aria-controls="legend-body">
+        <i data-icon="key" data-size="17"></i><span>Key</span><span class="chev"><i data-icon="chevron" data-size="16"></i></span>
       </button>
-      <div id="legend-body" class="legend-body">
+      <div id="legend-body" class="legend-body"><div><div class="legend-inner">
         <ul>
           <li><i class="sw" style="--c: var(--green)"></i>Green · beginner</li>
           <li><i class="sw" style="--c: var(--blue)"></i>Blue · easy</li>
@@ -40,44 +87,55 @@
           <li><i class="sw sw-dash"></i>Ungraded</li>
           <li><i class="sw sw-lift"></i>Lift</li>
           <li><i class="sw sw-tele"></i>Télécentre (by us)</li>
-          <li><span class="sw-icon">▶</span>Has a video. Tap the run</li>
-          <li><span class="sw-icon">🏠</span>Our apartment</li>
-          <li><span class="sw-icon">🍾</span>Après</li>
+          <li><span class="sw-icon video"><i data-icon="play" data-size="12"></i></span>Has a video. Tap the run</li>
+          <li><span class="sw-icon home"><i data-icon="home" data-size="14"></i></span>Our apartment</li>
+          <li><span class="sw-icon"><i data-icon="cocktail" data-size="13"></i></span>Après</li>
+          <li><span class="sw-icon shop"><i data-icon="cart" data-size="13"></i></span>Shops (toggle below)</li>
         </ul>
         <p class="legend-note">
           Community map data (OpenStreetMap) may have gaps. For reference, not navigation. See the
           <a href="https://www.alpedhuez.com/?p=2683" target="_blank" rel="noopener">official piste map ↗</a>
         </p>
-      </div>
+      </div></div></div>
     </aside>
+
+    <!-- Map buttons: compass, 2D/3D, zoom (zoom only with a mouse; phones pinch) -->
+    <div id="mapctl" class="glass" role="group" aria-label="Map view">
+      <button id="compass" class="ctl press" type="button" aria-label="Face north"><span class="needle"><i data-icon="compass" data-size="22"></i></span></button>
+      <button id="pitch-btn" class="ctl press" type="button" aria-label="Switch to 2D view">2D</button>
+      <button id="zoom-in" class="ctl press fine-only" type="button" aria-label="Zoom in"><i data-icon="plus" data-size="18"></i></button>
+      <button id="zoom-out" class="ctl press fine-only" type="button" aria-label="Zoom out"><i data-icon="minus" data-size="18"></i></button>
+    </div>
 
     <!-- Controls, at the bottom for thumb reach -->
     <nav id="controls" aria-label="Map controls">
-      <div class="chips" role="group" aria-label="Show runs by difficulty">
-        <button class="chip" type="button" data-grade="green" aria-pressed="true"><i></i>Green</button>
-        <button class="chip" type="button" data-grade="blue" aria-pressed="true"><i></i>Blue</button>
-        <button class="chip" type="button" data-grade="red" aria-pressed="true"><i></i>Red</button>
-        <button class="chip" type="button" data-grade="black" aria-pressed="true"><i></i>Black</button>
-      </div>
-      <div class="actions">
-        <button id="home-btn" class="action" type="button">🏠 Back to apartment</button>
-        <button id="shops-toggle" class="action toggle" type="button" aria-pressed="false">🛒 Shops</button>
+      <div class="dock glass">
+        <div class="chips" role="group" aria-label="Show runs by difficulty">
+          <button class="chip press" type="button" data-grade="green" aria-pressed="true"><i></i>Green</button>
+          <button class="chip press" type="button" data-grade="blue" aria-pressed="true"><i></i>Blue</button>
+          <button class="chip press" type="button" data-grade="red" aria-pressed="true"><i></i>Red</button>
+          <button class="chip press" type="button" data-grade="black" aria-pressed="true"><i></i>Black</button>
+        </div>
+        <div class="actions">
+          <button id="home-btn" class="action primary press" type="button"><i data-icon="home" data-size="18"></i>Back to apartment</button>
+          <button id="shops-toggle" class="action toggle press" type="button" aria-pressed="false"><i data-icon="cart" data-size="18"></i>Shops</button>
+        </div>
       </div>
     </nav>
 
     <!-- Run / lift bottom sheet -->
-    <section id="sheet" aria-hidden="true" aria-live="polite">
+    <section id="sheet" class="glass" aria-hidden="true" aria-live="polite">
       <div class="sheet-grip" aria-hidden="true"></div>
       <header class="sheet-head">
         <div>
           <h2 class="sheet-title"></h2>
           <span class="sheet-badge"></span>
         </div>
-        <button class="sheet-close" type="button" aria-label="Close">✕</button>
+        <button class="sheet-close press" type="button" aria-label="Close"><i data-icon="close" data-size="15"></i></button>
       </header>
       <p class="sheet-blurb"></p>
       <div class="sheet-video" hidden></div>
-      <a class="sheet-yt" href="#" target="_blank" rel="noopener" hidden>Watch on YouTube ↗</a>
+      <a class="sheet-yt" href="#" target="_blank" rel="noopener" hidden>Watch on YouTube <i data-icon="external" data-size="14"></i></a>
     </section>
 
     <script type="module" src="/src/main.ts"></script>

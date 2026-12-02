@@ -1,4 +1,5 @@
 /** Bottom sheet that shows a run or lift, with its YouTube video embedded inline. */
+import { playVideo, stopVideo, warmPlayer } from './video';
 
 export interface SheetItem {
   kind: 'run' | 'lift';
@@ -65,23 +66,14 @@ export function openSheet(item: SheetItem, closed?: () => void): void {
   }
   blurb.hidden = !blurb.textContent;
 
-  // Only build the iframe on tap, to keep the initial page light.
-  video.replaceChildren();
   if (item.videoId) {
     const start = Math.max(0, Math.floor(item.start ?? 0));
-    const iframe = document.createElement('iframe');
-    iframe.src =
-      `https://www.youtube-nocookie.com/embed/${encodeURIComponent(item.videoId)}` +
-      `?start=${start}&autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`;
-    iframe.title = `${item.name}: ski video`;
-    iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-    iframe.allowFullscreen = true;
-    iframe.loading = 'eager';
-    video.append(iframe);
     video.hidden = false;
+    playVideo(video, item.videoId, start);
     ytLink.href = `https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}&t=${start}s`;
     ytLink.hidden = false;
   } else {
+    stopVideo();
     video.hidden = true;
     ytLink.hidden = true;
   }
@@ -96,10 +88,15 @@ export function closeSheet(): void {
   root.classList.remove('open');
   root.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('sheet-open');
-  video.replaceChildren(); // stop playback
+  stopVideo(); // pause, but keep the player warm for the next run
   const cb = onClose;
   onClose = null;
   cb?.();
+}
+
+/** Boot the video player in the background so the first tap plays quickly. */
+export function prewarmVideo(videoId: string): void {
+  warmPlayer(video, videoId);
 }
 
 /** Map padding needed so the open sheet doesn't cover what we frame. */
@@ -112,6 +109,38 @@ export function sheetInsets(): { bottom: number; right: number } {
 }
 
 closeBtn.addEventListener('click', closeSheet);
+
+// Swipe down on the grabber / header to dismiss (phones, where it's a bottom sheet).
+const handle = [root.querySelector('.sheet-grip'), root.querySelector('.sheet-head')] as HTMLElement[];
+let drag: { id: number; y0: number; t0: number; dy: number } | null = null;
+for (const h of handle) {
+  h.style.touchAction = 'none';
+  h.addEventListener('pointerdown', (e) => {
+    if (window.matchMedia('(min-width: 900px)').matches) return;
+    if ((e.target as Element).closest('button')) return;
+    drag = { id: e.pointerId, y0: e.clientY, t0: performance.now(), dy: 0 };
+    h.setPointerCapture(e.pointerId);
+    root.classList.add('dragging');
+  });
+  h.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y0;
+    // follow the finger downwards; resist (rubber-band) upwards
+    drag.dy = dy > 0 ? dy : -Math.sqrt(-dy) * 2;
+    root.style.setProperty('--drag', `${drag.dy}px`);
+  });
+  const end = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const v = drag.dy / Math.max(1, performance.now() - drag.t0); // px/ms
+    const dismiss = drag.dy > root.offsetHeight * 0.3 || (drag.dy > 30 && v > 0.5);
+    drag = null;
+    root.classList.remove('dragging');
+    root.style.removeProperty('--drag');
+    if (dismiss) closeSheet();
+  };
+  h.addEventListener('pointerup', end);
+  h.addEventListener('pointercancel', end);
+}
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSheet();
 });

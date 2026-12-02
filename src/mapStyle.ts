@@ -22,7 +22,65 @@ export const TELECENTRE = 'Télécentre';
 export const TELECENTRE_COLOR = '#ffb020';
 const GLOW_COLOR = '#fff3b0';
 
-const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+// Absolute URL (tile requests run in workers, which can't resolve relative
+// URLs). Resolve only the base: new URL() would escape the {z}/{x}/{y} braces.
+const assetUrl = (path: string) => new URL(import.meta.env.BASE_URL, location.href).href + path;
+
+// Self-hosted tiles for the local area only (scripts/fetch_tiles.py). Keep in
+// sync with TILE_BBOX there. Nothing outside is requested.
+export const TILE_BOUNDS: [number, number, number, number] = [5.96, 45.0, 6.21, 45.22];
+// The "local area": everything outside gets a soft dark border. Must sit inside TILE_BOUNDS.
+export const AREA: [number, number, number, number] = [6.0, 45.03, 6.17, 45.19];
+const BASE_TILES = assetUrl('tiles/base/{z}/{x}/{y}.pbf');
+const TERRAIN_TILES = assetUrl('tiles/dem/{z}/{x}/{y}.webp');
+
+// Simplified "piste map" palette: snowy ground, soft forest, rock, ice.
+const C = {
+  snow: '#f3f5f8',
+  wood: '#c6d6c1',
+  grass: '#eef2ec',
+  rock: '#e1e2e5',
+  ice: '#ffffff',
+  water: '#9fc6e3',
+  town: '#e8e3dc',
+  road: '#ffffff',
+  roadCase: '#bfc5cd',
+  path: '#aab1ba',
+  building: '#d8d1c7',
+  label: '#3a414b',
+  border: '#2b3038',
+};
+
+/** The local area as a polygon, for hiding labels that fall in the border. */
+const AREA_POLYGON: GeoJSON.Polygon = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [AREA[0], AREA[1]],
+      [AREA[2], AREA[1]],
+      [AREA[2], AREA[3]],
+      [AREA[0], AREA[3]],
+      [AREA[0], AREA[1]],
+    ],
+  ],
+};
+const inArea: FilterSpecification = ['within', AREA_POLYGON];
+
+/** World polygon with the local area cut out: drawn as the dark border. */
+function outsideMask(): GeoJSON.Feature<GeoJSON.Polygon> {
+  const [w, s, e, n] = AREA;
+  return {
+    type: 'Feature',
+    properties: {},
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]],
+        [[w, s], [w, n], [e, n], [e, s], [w, s]],
+      ],
+    },
+  };
+}
 
 const IS_TELECENTRE: FilterSpecification = ['==', ['get', 'name'], TELECENTRE];
 const isLine: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
@@ -106,35 +164,44 @@ const lineWidth = (a: number, b: number, c: number): ExpressionSpecification => 
 
 export const mapStyle: StyleSpecification = {
   version: 8,
-  glyphs: 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
+  // Self-hosted label fonts (Latin + punctuation ranges only), from
+  // protomaps basemaps-assets: no extra third-party connection on first load.
+  glyphs: assetUrl('fonts/{fontstack}/{range}.pbf'),
   sources: {
-    satellite: {
-      type: 'raster',
-      tiles: [
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      ],
-      tileSize: 256,
-      maxzoom: 18,
+    base: {
+      type: 'vector',
+      tiles: [BASE_TILES],
+      bounds: TILE_BOUNDS,
+      minzoom: 10,
+      maxzoom: 14,
       attribution:
-        'Imagery © <a href="https://www.esri.com/">Esri</a>, Maxar, Earthstar Geographics',
+        '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a>',
     },
-    // Separate DEM sources for terrain and hillshade (MapLibre recommends not sharing one).
+    // Terrain and hillshade read the same files. tileSize 512 on 256 px tiles =
+    // one zoom level coarser: a quarter of the downloads, still ~40 m detail at
+    // the opening view. Hillshade stops at z12 so it reuses the tiles terrain
+    // already fetched (HTTP / service-worker cache hits) instead of pulling z13.
     terrain: {
       type: 'raster-dem',
       tiles: [TERRAIN_TILES],
+      bounds: TILE_BOUNDS,
       encoding: 'terrarium',
-      tileSize: 256,
-      maxzoom: 15,
+      tileSize: 512,
+      minzoom: 9,
+      maxzoom: 13,
       attribution:
         'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> (Mapzen)',
     },
     hillshade: {
       type: 'raster-dem',
       tiles: [TERRAIN_TILES],
+      bounds: TILE_BOUNDS,
       encoding: 'terrarium',
-      tileSize: 256,
-      maxzoom: 15,
+      tileSize: 512,
+      minzoom: 9,
+      maxzoom: 12,
     },
+    mask: { type: 'geojson', data: outsideMask() },
     runs: {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] },
@@ -146,17 +213,119 @@ export const mapStyle: StyleSpecification = {
     'headline-points': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   layers: [
-    { id: 'background', type: 'background', paint: { 'background-color': '#2b3038' } },
-    { id: 'satellite', type: 'raster', source: 'satellite' },
+    { id: 'background', type: 'background', paint: { 'background-color': C.snow } },
+    {
+      id: 'landcover-grass',
+      type: 'fill',
+      source: 'base',
+      'source-layer': 'landcover',
+      filter: ['in', ['get', 'class'], ['literal', ['grass', 'farmland', 'wetland']]],
+      paint: { 'fill-color': C.grass },
+    },
+    {
+      id: 'landcover-rock',
+      type: 'fill',
+      source: 'base',
+      'source-layer': 'landcover',
+      filter: ['in', ['get', 'class'], ['literal', ['rock', 'sand']]],
+      paint: { 'fill-color': C.rock },
+    },
+    {
+      id: 'landcover-ice',
+      type: 'fill',
+      source: 'base',
+      'source-layer': 'landcover',
+      filter: ['==', ['get', 'class'], 'ice'],
+      paint: { 'fill-color': C.ice },
+    },
+    {
+      id: 'landuse-town',
+      type: 'fill',
+      source: 'base',
+      'source-layer': 'landuse',
+      filter: ['in', ['get', 'class'], ['literal', ['residential', 'commercial', 'retail', 'school']]],
+      paint: { 'fill-color': C.town, 'fill-opacity': 0.8 },
+    },
+    {
+      id: 'landcover-wood',
+      type: 'fill',
+      source: 'base',
+      'source-layer': 'landcover',
+      filter: ['==', ['get', 'class'], 'wood'],
+      paint: { 'fill-color': C.wood, 'fill-opacity': 0.9 },
+    },
     {
       id: 'hillshade',
       type: 'hillshade',
       source: 'hillshade',
       paint: {
-        'hillshade-exaggeration': 0.35,
-        'hillshade-shadow-color': '#1c2430',
+        'hillshade-exaggeration': 0.4,
+        'hillshade-shadow-color': '#7d8ba0',
         'hillshade-highlight-color': '#ffffff',
+        'hillshade-accent-color': '#b4bfcd',
       },
+    },
+    {
+      id: 'water',
+      type: 'fill',
+      source: 'base',
+      'source-layer': 'water',
+      filter: ['!=', ['get', 'class'], 'swimming_pool'],
+      paint: { 'fill-color': C.water },
+    },
+    {
+      id: 'waterway',
+      type: 'line',
+      source: 'base',
+      'source-layer': 'waterway',
+      filter: ['!=', ['get', 'brunnel'], 'tunnel'],
+      paint: { 'line-color': C.water, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 2] },
+    },
+    {
+      id: 'paths',
+      type: 'line',
+      source: 'base',
+      'source-layer': 'transportation',
+      minzoom: 14,
+      filter: ['in', ['get', 'class'], ['literal', ['path', 'track']]],
+      paint: { 'line-color': C.path, 'line-width': 0.8, 'line-dasharray': [3, 2], 'line-opacity': 0.7 },
+    },
+    {
+      id: 'roads-casing',
+      type: 'line',
+      source: 'base',
+      'source-layer': 'transportation',
+      filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary', 'minor', 'service']]],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': C.roadCase,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 14, 3.5, 17, 10],
+      },
+    },
+    {
+      id: 'roads',
+      type: 'line',
+      source: 'base',
+      'source-layer': 'transportation',
+      filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary', 'minor', 'service']]],
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': C.road,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.4, 14, 2, 17, 7.5],
+      },
+    },
+    {
+      // the dark border outside the local area
+      id: 'outside',
+      type: 'fill',
+      source: 'mask',
+      paint: { 'fill-color': C.border, 'fill-opacity': 0.82 },
+    },
+    {
+      id: 'outside-edge',
+      type: 'line',
+      source: 'mask',
+      paint: { 'line-color': '#ffffff', 'line-opacity': 0.7, 'line-width': 2 },
     },
 
     // ---- Runs ----
@@ -253,19 +422,81 @@ export const mapStyle: StyleSpecification = {
       paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 },
     },
 
+    // ---- 3D buildings (OpenStreetMap footprints + heights) ----
+    {
+      id: 'buildings-3d',
+      type: 'fill-extrusion',
+      source: 'base',
+      'source-layer': 'building',
+      minzoom: 14,
+      paint: {
+        'fill-extrusion-color': C.building,
+        // grow in as you zoom past 14 so they don't pop
+        'fill-extrusion-height': [
+          'interpolate', ['linear'], ['zoom'],
+          14, 0,
+          15, ['max', ['coalesce', ['get', 'render_height'], 8], 6],
+        ],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': 0.92,
+      },
+    },
+
     // ---- Labels ----
+    {
+      id: 'peak-labels',
+      type: 'symbol',
+      source: 'base',
+      'source-layer': 'mountain_peak',
+      filter: ['all', ['==', ['get', 'class'], 'peak'], ['has', 'name'], ['has', 'ele'], inArea],
+      minzoom: 12,
+      layout: {
+        'text-field': ['concat', ['get', 'name'], '\n', ['to-string', ['get', 'ele']], ' m'],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': 11,
+        'symbol-sort-key': ['-', 0, ['get', 'ele']],
+      },
+      paint: { 'text-color': '#55606d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
+    },
+    {
+      id: 'place-labels',
+      type: 'symbol',
+      source: 'base',
+      'source-layer': 'place',
+      filter: [
+        'all',
+        ['in', ['get', 'class'], ['literal', ['town', 'village', 'hamlet', 'suburb', 'neighbourhood']]],
+        inArea,
+      ],
+      minzoom: 11,
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': ['match', ['get', 'class'], ['town', 'village'], 15, 12],
+        'text-transform': 'uppercase',
+        'text-letter-spacing': 0.08,
+        'symbol-sort-key': ['match', ['get', 'class'], ['town', 'village'], 0, 1],
+      },
+      paint: { 'text-color': C.label, 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
+    },
     {
       id: 'runs-label',
       type: 'symbol',
       source: 'runs',
       filter: RUN_LAYER_FILTERS['runs-label'],
-      minzoom: 14,
+      minzoom: 13,
       layout: {
         'symbol-placement': 'line',
         'text-field': ['get', 'name'],
         'text-font': ['Noto Sans Medium'],
-        'text-size': 12,
-        'symbol-spacing': 300,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12.5, 15, 14.5, 17, 16],
+        // In 3D, line labels default to lying flat on the slope, so the tilt
+        // squashes and blurs them. 'viewport' keeps each letter upright and
+        // facing the screen (still following the run), so names stay crisp.
+        'text-pitch-alignment': 'viewport',
+        'text-max-angle': 35,
+        'text-padding': 3,
+        'symbol-spacing': 260,
         // small ▶ icon in front of the name when the run has a video
         // (the label font has no ▶ glyph, so it's a canvas-drawn image)
         'icon-image': ['case', ['has', 'videoId'], 'play-mini', ''],
@@ -273,7 +504,8 @@ export const mapStyle: StyleSpecification = {
         'icon-offset': [-2, 0],
         'text-anchor': 'left',
       },
-      paint: { 'text-color': '#ffffff', 'text-halo-color': gradeColor, 'text-halo-width': 1.6 },
+      // thick halo in the run's colour: reads like a little coloured tag
+      paint: { 'text-color': '#ffffff', 'text-halo-color': gradeColor, 'text-halo-width': 2.4 },
     },
     {
       id: 'lifts-label',
@@ -284,10 +516,11 @@ export const mapStyle: StyleSpecification = {
       layout: {
         'symbol-placement': 'line-center',
         'text-field': ['concat', '⇡ ', ['get', 'name']],
-        'text-font': ['Noto Sans Regular'],
-        'text-size': 11,
+        'text-font': ['Noto Sans Medium'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 14, 12, 17, 14],
+        'text-pitch-alignment': 'viewport',
       },
-      paint: { 'text-color': '#23262d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
+      paint: { 'text-color': '#23262d', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
     },
     {
       // Point label at the lift's midpoint: the text is longer than the lift
@@ -296,7 +529,7 @@ export const mapStyle: StyleSpecification = {
       type: 'symbol',
       source: 'telecentre-point',
       layout: {
-        'text-field': 'Télécentre\nright by the apartment',
+        'text-field': 'Télécentre',
         'text-font': ['Noto Sans Medium'],
         'text-size': 13,
         'text-allow-overlap': true,
@@ -305,9 +538,10 @@ export const mapStyle: StyleSpecification = {
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
         // to the left of the lift, so it doesn't collide with the apartment pin's label
-        'text-anchor': 'right',
+        // up and to the left, clear of the apartment pin that sits at its foot
+        'text-anchor': 'bottom-right',
         'text-justify': 'right',
-        'text-offset': [-1, 0],
+        'text-offset': [-0.9, -0.5],
       },
       paint: { 'text-color': '#2b3038', 'text-halo-color': TELECENTRE_COLOR, 'text-halo-width': 2.5 },
     },

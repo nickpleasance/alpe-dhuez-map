@@ -6,17 +6,25 @@ import {
   RUN_LAYER_FILTERS,
   TAPPABLE_LAYERS,
   TELECENTRE,
+  TILE_BOUNDS,
   addPlayIcons,
   dataUrl,
   gradeFilter,
   mapStyle,
   type Grade,
 } from './mapStyle';
-import { addPins } from './pins';
-import { closeSheet, openSheet, sheetInsets } from './sheet';
+import { hydrateIcons } from './icons';
+import { addPins, fetchPins } from './pins';
+import { closeSheet, openSheet, prewarmVideo, sheetInsets } from './sheet';
 
 type FC = GeoJSON.FeatureCollection<GeoJSON.Geometry, Record<string, any>>;
 type Feat = FC['features'][number];
+
+// Kick off the data downloads straight away (index.html preloads them), in
+// parallel with the map style, instead of waiting for the style to load first.
+const getJson = (file: string) => fetch(dataUrl(file)).then((r) => r.json());
+const dataReady = Promise.all([getJson('runs.geojson'), getJson('lifts.geojson')]) as Promise<[FC, FC]>;
+const pinsReady = fetchPins();
 
 // Opening view: tilted 3D, looking north-east from above the village up the
 // Grand Domaine, with the apartment (Vieil Alpe) in the lower part of the frame.
@@ -27,11 +35,24 @@ const HOME_VIEW = {
   bearing: 55,
 };
 
+hydrateIcons();
+
 const map = new maplibregl.Map({
   container: 'map',
   style: mapStyle,
   ...HOME_VIEW,
-  maxPitch: 80,
+  // Stay over the local area: only its tiles exist, and a lower max tilt
+  // keeps far-off horizon tiles from being requested.
+  maxBounds: [
+    [TILE_BOUNDS[0], TILE_BOUNDS[1]],
+    [TILE_BOUNDS[2], TILE_BOUNDS[3]],
+  ],
+  minZoom: 11,
+  maxZoom: 17.5,
+  maxPitch: 70,
+  // iPhones are 3x screens: rendering a 3D map at 3x is 2.25x the pixels of 2x
+  // for no visible gain, and the GPU cost is what makes panning stutter.
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   attributionControl: false,
 });
 
@@ -42,7 +63,64 @@ map.addControl(
   }),
   'bottom-right',
 );
-map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+// ---------------------------------------------------------------------------
+// Map buttons (top right): compass, 2D/3D, zoom
+// ---------------------------------------------------------------------------
+
+const needle = document.querySelector('#compass .needle') as HTMLElement;
+const pitchBtn = document.getElementById('pitch-btn') as HTMLButtonElement;
+function syncMapButtons() {
+  needle.style.transform = `rotate(${-map.getBearing()}deg)`;
+  const flat = map.getPitch() < 10;
+  pitchBtn.textContent = flat ? '3D' : '2D';
+  pitchBtn.setAttribute('aria-label', flat ? 'Switch to 3D view' : 'Switch to 2D view');
+}
+map.on('rotate', syncMapButtons);
+map.on('pitchend', syncMapButtons);
+syncMapButtons();
+document.getElementById('compass')!.addEventListener('click', () => map.easeTo({ bearing: 0, duration: 600 }));
+pitchBtn.addEventListener('click', () =>
+  map.easeTo({ pitch: map.getPitch() < 10 ? HOME_VIEW.pitch : 0, duration: 700 }),
+);
+document.getElementById('zoom-in')!.addEventListener('click', () => map.zoomIn());
+document.getElementById('zoom-out')!.addEventListener('click', () => map.zoomOut());
+
+// Keep the attribution button just above the floating dock.
+const dock = document.querySelector('.dock') as HTMLElement;
+new ResizeObserver(() => {
+  const h = window.innerHeight - dock.getBoundingClientRect().top + 8;
+  document.documentElement.style.setProperty('--dock-h', `${Math.round(h)}px`);
+}).observe(dock);
+
+// Launch screen: fade out once the first full view has rendered (or after 8 s
+// on a very slow connection, so the app never looks stuck).
+const splash = document.getElementById('splash');
+const hideSplash = () => {
+  splash?.classList.add('hide');
+  setTimeout(() => splash?.remove(), 600);
+};
+map.once('load', hideSplash);
+
+// Once the map is fully in, boot the YouTube player in the background so the
+// first run tapped plays almost straight away. Skipped in data-saver mode.
+map.once('load', () => {
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  if (saveData) return;
+  const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1500));
+  idle(() => {
+    dataReady.then(([r]) => {
+      const first = r.features.find((f) => f.properties.headline && f.properties.videoId) ?? r.features.find((f) => f.properties.videoId);
+      if (first) prewarmVideo(first.properties.videoId);
+    });
+  });
+});
+setTimeout(hideSplash, 8000);
+
+// Offline + instant repeat visits: cache the app and every tile seen (public/sw.js).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
 
 // ---------------------------------------------------------------------------
 // Geometry helpers
@@ -104,10 +182,7 @@ function segmentsOf(kind: 'run' | 'lift', props: Record<string, any>): Feat[] {
 }
 
 async function loadData() {
-  [runs, lifts] = await Promise.all([
-    fetch(dataUrl('runs.geojson')).then((r) => r.json()),
-    fetch(dataUrl('lifts.geojson')).then((r) => r.json()),
-  ]);
+  [runs, lifts] = await dataReady;
   (map.getSource('runs') as GeoJSONSource).setData(runs);
   (map.getSource('lifts') as GeoJSONSource).setData(lifts);
 
@@ -300,7 +375,7 @@ if (window.matchMedia('(min-width: 700px)').matches) {
 }
 
 // Add our data as soon as the style is ready, without waiting for 'load'
-// (which only fires once every satellite + terrain tile is in).
+// (which only fires once every basemap + terrain tile is in).
 map.once('style.load', async () => {
   addPlayIcons(map);
   map.addSource(SELECTED_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -316,7 +391,7 @@ map.once('style.load', async () => {
   );
 
   await loadData();
-  const pins = await addPins(map);
+  const pins = await addPins(map, pinsReady);
 
   const shopsBtn = document.getElementById('shops-toggle') as HTMLButtonElement;
   shopsBtn.addEventListener('click', () => {
