@@ -121,8 +121,12 @@ const hideSplash = () => {
   setTimeout(() => splash.remove(), 600);
 };
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const progress = (p: number) => splash?.style.setProperty('--p', String(p));
+map.once('style.load', () => progress(0.2));
+map.once('render', () => progress(0.4));
 (async () => {
   await new Promise<void>((r) => map.once('load', () => r()));
+  progress(0.65);
   const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
   if (!saveData) {
     const [r, l] = await dataReady;
@@ -136,7 +140,10 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
       await Promise.race([playerReady().then(() => wait(800)), wait(7000)]);
     }
   }
+  progress(0.9);
   await Promise.race([new Promise<void>((r) => map.once('idle', () => r())), wait(3000)]);
+  progress(1);
+  await wait(350); // let the bar fill before fading
   hideSplash();
 })();
 setTimeout(hideSplash, 15000);

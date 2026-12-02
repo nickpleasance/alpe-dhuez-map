@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#eef1f5" />
-    <title>Alpe d'Huez Ski Map</title>
+    <title>Alpe d'Huez 2027</title>
     <meta name="description" content="3D map of Alpe d'Huez: where we're staying, every run and lift by difficulty, and videos of the best runs." />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
 
@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Alpe d'Huez" />
+    <meta name="apple-mobile-web-app-title" content="Alpe d'Huez 2027" />
 
     <!-- Start the data + label-font downloads while the map script is still loading -->
     <link rel="preload" href="data/runs.geojson" as="fetch" crossorigin />
@@ -30,46 +30,107 @@
     <!-- Link preview (WhatsApp, iMessage, Slack…). og:image must be an absolute URL:
          VITE_SITE_URL is set in .env for local builds and by the deploy workflow. -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Alpe d'Huez Ski Map" />
-    <meta property="og:title" content="⛷️ Alpe d'Huez 2027: our ski map" />
-    <meta property="og:description" content="3D map of where we're staying, every run and lift by difficulty, and videos of the best runs. Tap a run to watch it." />
+    <meta property="og:site_name" content="Alpe d'Huez 2027" />
+    <meta property="og:title" content="⛷️ Alpe d'Huez 2027" />
+    <meta property="og:description" content="Our 3D map: the apartment, every run and lift, videos of the best runs, and the bars and food in town." />
     <meta property="og:url" content="%VITE_SITE_URL%" />
     <meta property="og:image" content="%VITE_SITE_URL%og-image.jpg" />
     <meta property="og:image:secure_url" content="%VITE_SITE_URL%og-image.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="3D map of the Alpe d'Huez ski area with coloured runs" />
+    <meta property="og:image:alt" content="3D map of Alpe d'Huez with the apartment, coloured runs and video markers" />
     <meta name="twitter:card" content="summary_large_image" />
 
     <!-- Launch screen styles inline, so it paints on the very first frame -->
     <style>
       html, body { margin: 0; height: 100%; background: #eef1f5; }
       #splash {
-        position: fixed; inset: 0; z-index: 50;
-        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-        background: radial-gradient(120% 80% at 50% 0%, #ffffff 0%, #eef1f5 55%, #dfe5ec 100%);
+        position: fixed; inset: 0; z-index: 50; overflow: hidden;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: linear-gradient(180deg, #8ec5f2 0%, #cfe6f8 52%, #f4f8fc 100%);
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, 'Segoe UI', Roboto, sans-serif;
-        color: #1d1d1f;
-        transition: opacity 0.45s ease, visibility 0.45s;
+        color: #1d2b3a; text-align: center;
+        transition: opacity 0.5s ease, visibility 0.5s;
       }
       #splash.hide { opacity: 0; visibility: hidden; }
-      #splash img { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 10px 30px rgba(30, 45, 70, 0.18); }
-      #splash .t { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; }
-      #splash .s { font-size: 14px; color: #6e6e73; margin-top: -8px; }
-      #splash .bar { width: 120px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.07); overflow: hidden; margin-top: 8px; }
-      #splash .bar i { display: block; width: 40%; height: 100%; border-radius: 2px; background: #1d1d1f; animation: slide 1.1s ease-in-out infinite; }
-      @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-      @media (prefers-reduced-motion: reduce) { #splash .bar i { animation: none; width: 100%; opacity: 0.3; } }
+      #splash .scene { width: min(86vw, 360px); height: auto; overflow: visible; -webkit-mask-image: radial-gradient(ellipse 52% 56% at 50% 46%, #000 70%, transparent 100%); mask-image: radial-gradient(ellipse 52% 56% at 50% 46%, #000 70%, transparent 100%); }
+      #splash .t { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; margin-top: 10px; }
+      #splash .msg { height: 22px; margin-top: 6px; font-size: 15px; font-weight: 500; color: #4b5b6d; transition: opacity 0.3s ease, transform 0.3s ease; }
+      #splash .msg.out { opacity: 0; transform: translateY(6px); }
+      #splash .bar { width: 180px; height: 6px; border-radius: 3px; background: rgba(29, 43, 58, 0.1); overflow: hidden; margin-top: 16px; }
+      #splash .bar i { display: block; height: 100%; width: 100%; border-radius: 3px; background: linear-gradient(90deg, #2b6fd6, #e03a2f); transform-origin: left; transform: scaleX(var(--p, 0.06)); transition: transform 0.8s cubic-bezier(.2,.8,.2,1); }
+      /* falling snow */
+      #splash .snow { position: absolute; inset: 0; pointer-events: none; }
+      #splash .snow i { position: absolute; top: -10px; border-radius: 50%; background: #fff; animation: fall linear infinite; }
+      @keyframes fall { to { transform: translate3d(30px, 110vh, 0); } }
+      #splash .sun { animation: pulse 3s ease-in-out infinite; transform-origin: 232px 52px; }
+      @keyframes pulse { 50% { transform: scale(1.08); } }
+      @media (prefers-reduced-motion: reduce) {
+        #splash .snow { display: none; }
+        #splash .sun { animation: none; }
+      }
     </style>
   </head>
   <body>
+    <!-- Launch screen: a skier carving down while the map, tiles and video player load -->
     <div id="splash" aria-hidden="true">
-      <img src="apple-touch-icon.png" alt="" width="84" height="84" />
-      <div class="t">Alpe d'Huez</div>
-      <div class="s">Our ski map</div>
+      <div class="snow"></div>
+      <svg class="scene" viewBox="0 0 300 220" role="presentation">
+        <circle class="sun" cx="232" cy="52" r="18" fill="#ffd45c" />
+        <path d="M0 150 L60 70 L95 105 L150 30 L215 110 L245 80 L300 140 L300 220 L0 220Z" fill="#b9d0e8" />
+        <path d="M150 30 L168 52 L158 50 L150 60 L142 50 L132 54Z" fill="#fff" />
+        <path d="M60 70 L72 86 L60 82 L50 84Z" fill="#fff" />
+        <path d="M0 220 L0 95 Q120 75 300 160 L300 220Z" fill="#fff" />
+        <g fill="#2f7d4f">
+          <path d="M262 150 l10 22 h-20z M262 160 l13 26 h-26z" /><rect x="260" y="186" width="4" height="7" fill="#7a5a3a" />
+          <path d="M28 120 l8 18 h-16z M28 128 l11 22 h-22z" /><rect x="26" y="150" width="4" height="6" fill="#7a5a3a" />
+        </g>
+        <path id="carve" d="M40 98 C120 100 150 110 105 128 S70 160 160 168 S250 190 205 214" fill="none" />
+        <use href="#carve" stroke="#c7d7ea" stroke-width="4" stroke-linecap="round" stroke-dasharray="420" stroke-dashoffset="420">
+          <animate attributeName="stroke-dashoffset" values="420;0;0" keyTimes="0;0.85;1" dur="3.2s" repeatCount="indefinite" />
+        </use>
+        <g>
+          <animateMotion dur="3.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.85;1" calcMode="linear"><mpath href="#carve" /></animateMotion>
+          <g transform="scale(1.35) translate(-12 -26)">
+            <path d="M0 24 L26 28" stroke="#e03a2f" stroke-width="3" stroke-linecap="round" />
+            <path d="M8 22 L13 13 L18 22" stroke="#1d2b3a" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M13 13 L12 4" stroke="#2b6fd6" stroke-width="6" stroke-linecap="round" />
+            <path d="M12 6 L4 14 M13 6 L22 12" stroke="#1d2b3a" stroke-width="1.6" stroke-linecap="round" />
+            <circle cx="11" cy="-1" r="4" fill="#ffd2a6" /><path d="M7 -2 a4 4 0 0 1 8 0z" fill="#e03a2f" />
+          </g>
+        </g>
+      </svg>
+      <div class="t">Alpe d'Huez 2027</div>
+      <div class="msg">Waxing the skis…</div>
       <div class="bar"><i></i></div>
     </div>
+    <script>
+      // Fun loading lines while it loads; main.ts moves the bar (--p) through the real stages.
+      (function () {
+        var s = document.getElementById('splash');
+        var snow = s.querySelector('.snow');
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) s.querySelector('svg').pauseAnimations();
+        for (var i = 0; i < 18; i++) {
+          var f = document.createElement('i');
+          var size = 3 + Math.random() * 5;
+          f.style.cssText = 'left:' + Math.random() * 100 + '%;width:' + size + 'px;height:' + size + 'px;animation-duration:' +
+            (4 + Math.random() * 5) + 's;animation-delay:' + -Math.random() * 8 + 's;opacity:' + (0.5 + Math.random() * 0.5);
+          snow.appendChild(f);
+        }
+        var lines = [
+          'Waxing the skis…', 'Queuing for the Télécentre…', 'Checking the snow report…', 'Finding everyone’s other glove…',
+          'Warming up the fondue…', 'Chilling the génépi…', 'Booking a table at Smithy’s…', 'Talking someone into Sarenne…',
+          'Practising the table dancing…', 'Plotting the route to the Undie…'
+        ];
+        var msg = s.querySelector('.msg'), n = 0;
+        var timer = setInterval(function () {
+          if (!document.body.contains(s)) return clearInterval(timer);
+          msg.classList.add('out');
+          setTimeout(function () { n = (n + 1) % lines.length; msg.textContent = lines[n]; msg.classList.remove('out'); }, 300);
+        }, 1800);
+      })();
+    </script>
 
     <div id="map"></div>
 
