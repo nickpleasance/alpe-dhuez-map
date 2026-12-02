@@ -1,4 +1,5 @@
 /** Bottom sheet that shows a run or lift, with its YouTube video embedded inline. */
+import { icon } from './icons';
 import { playVideo, stopVideo, warmPlayer } from './video';
 
 export interface SheetItem {
@@ -9,6 +10,14 @@ export interface SheetItem {
   blurb?: string;
   videoId?: string;
   start?: number;
+}
+
+/** "▶ Ride it" button handlers for the item on the sheet. */
+export interface RideHooks {
+  /** label when not riding, e.g. "Ride it" or "View route" (reduced motion) */
+  label: string;
+  start(): void;
+  stop(): void;
 }
 
 const GRADE_LABEL: Record<string, string> = {
@@ -47,11 +56,46 @@ const blurb = root.querySelector('.sheet-blurb') as HTMLElement;
 const video = root.querySelector('.sheet-video') as HTMLElement;
 const ytLink = root.querySelector('.sheet-yt') as HTMLAnchorElement;
 const closeBtn = root.querySelector('.sheet-close') as HTMLButtonElement;
+const rideRow = root.querySelector('.sheet-ride') as HTMLElement;
+const rideBtn = root.querySelector('.ride-btn') as HTMLButtonElement;
+const rideBar = root.querySelector('.ride-progress i') as HTMLElement;
 
 let onClose: (() => void) | null = null;
+let ride: RideHooks | null = null;
+let riding = false;
 
-export function openSheet(item: SheetItem, closed?: () => void): void {
+function rideLabel() {
+  rideBtn.innerHTML = riding
+    ? `${icon('stop', 15)}<span>Stop</span>`
+    : `${icon('play', 15)}<span>${ride?.label ?? 'Ride it'}</span>`;
+  rideBtn.setAttribute('aria-pressed', String(riding));
+}
+
+/** Reflect the ride state on the sheet (main.ts calls this when a ride starts or ends). */
+export function setRiding(on: boolean): void {
+  riding = on;
+  root.classList.toggle('riding', on);
+  document.body.classList.toggle('riding', on);
+  if (!on) setRideProgress(0);
+  rideLabel();
+}
+
+export function setRideProgress(fraction: number): void {
+  rideBar.style.transform = `scaleX(${fraction})`;
+}
+
+rideBtn.addEventListener('click', () => {
+  if (!ride) return;
+  if (riding) ride.stop();
+  else ride.start();
+});
+
+export function openSheet(item: SheetItem, closed?: () => void, rideHooks?: RideHooks): void {
+  if (riding) ride?.stop();
   onClose = closed ?? null;
+  ride = rideHooks ?? null;
+  rideRow.hidden = !ride;
+  setRiding(false);
   title.textContent = item.name;
 
   if (item.kind === 'run') {
@@ -88,6 +132,8 @@ export function closeSheet(): void {
   root.classList.remove('open');
   root.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('sheet-open');
+  if (riding) ride?.stop();
+  ride = null;
   stopVideo(); // pause, but keep the player warm for the next run
   const cb = onClose;
   onClose = null;
@@ -101,11 +147,12 @@ export function prewarmVideo(videoId: string): void {
 
 /** Map padding needed so the open sheet doesn't cover what we frame. */
 export function sheetInsets(): { bottom: number; right: number } {
-  const r = root.getBoundingClientRect();
+  // Laid-out size, not getBoundingClientRect(): right after opening, the sheet
+  // is still sliding in (transformed), so its on-screen position is wrong.
   const docked = window.matchMedia('(min-width: 900px)').matches;
   // docked: the bottom controls stay visible, so keep clear of them too
-  const controls = document.getElementById('controls')?.getBoundingClientRect().height ?? 0;
-  return docked ? { bottom: controls, right: window.innerWidth - r.left } : { bottom: r.height, right: 0 };
+  const controls = document.getElementById('controls')?.offsetHeight ?? 0;
+  return docked ? { bottom: controls, right: root.offsetWidth + 24 } : { bottom: root.offsetHeight, right: 0 };
 }
 
 closeBtn.addEventListener('click', closeSheet);

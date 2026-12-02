@@ -3,10 +3,13 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import {
   GRADES,
+  GRADE_COLORS,
   RUN_LAYER_FILTERS,
   TAPPABLE_LAYERS,
   TELECENTRE,
+  TELECENTRE_COLOR,
   TILE_BOUNDS,
+  UNKNOWN_RUN,
   addPlayIcons,
   dataUrl,
   gradeFilter,
@@ -14,8 +17,9 @@ import {
   type Grade,
 } from './mapStyle';
 import { hydrateIcons } from './icons';
-import { addPins, closePinPopup, fetchPins } from './pins';
-import { closeSheet, openSheet, prewarmVideo, sheetInsets } from './sheet';
+import { addPins, closePinPopup, fetchPins, type PinLayer } from './pins';
+import { frameRoute, prefersReducedMotion, startRide, type Ride } from './ride';
+import { closeSheet, openSheet, prewarmVideo, setRideProgress, setRiding, sheetInsets } from './sheet';
 
 type FC = GeoJSON.FeatureCollection<GeoJSON.Geometry, Record<string, any>>;
 type Feat = FC['features'][number];
@@ -26,21 +30,30 @@ const getJson = (file: string) => fetch(dataUrl(file)).then((r) => r.json());
 const dataReady = Promise.all([getJson('runs.geojson'), getJson('lifts.geojson')]) as Promise<[FC, FC]>;
 const pinsReady = fetchPins();
 
-// Opening view: tilted 3D, looking north-east from above the village up the
-// Grand Domaine, with the apartment (Vieil Alpe) in the lower part of the frame.
-const HOME_VIEW = {
+// Opening view / "Whole resort": tilted 3D, looking north-east from above the
+// village up the Grand Domaine, with the apartment (Vieil Alpe) low in the frame.
+const RESORT_VIEW = {
   center: [6.0775, 45.0995] as LngLatLike,
   zoom: window.innerWidth < 600 ? 12.75 : 13.1,
   pitch: 60,
   bearing: 55,
 };
+// "Back to apartment": the village around the apartment, close enough to read the pins.
+const APARTMENT: [number, number] = [6.06492, 45.09088];
+// Looking south over the village: the bars on route du Coulet (just north of
+// the apartment) then sit in front of its pin instead of hidden behind it.
+const TOWN_VIEW = { center: [6.065, 45.0905] as LngLatLike, zoom: 15.6, pitch: 55, bearing: 200 };
+// Camera moves: one smooth move, ~1 s, gentle zoom-out arc.
+// (Each also clears any padding a "Ride it" left behind.)
+const MOVE = { duration: 1100, curve: 1.2, essential: true, padding: { top: 0, bottom: 0, left: 0, right: 0 } };
+const isPhone = window.matchMedia('(pointer: coarse)').matches;
 
 hydrateIcons();
 
 const map = new maplibregl.Map({
   container: 'map',
   style: mapStyle,
-  ...HOME_VIEW,
+  ...RESORT_VIEW,
   // Stay over the local area: only its tiles exist, and a lower max tilt
   // keeps far-off horizon tiles from being requested.
   maxBounds: [
@@ -54,6 +67,8 @@ const map = new maplibregl.Map({
   // for no visible gain, and the GPU cost is what makes panning stutter.
   pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   attributionControl: false,
+  fadeDuration: 150, // snappier label / icon fades
+  renderWorldCopies: false,
 });
 
 map.addControl(
@@ -81,7 +96,7 @@ map.on('pitchend', syncMapButtons);
 syncMapButtons();
 document.getElementById('compass')!.addEventListener('click', () => map.easeTo({ bearing: 0, duration: 600 }));
 pitchBtn.addEventListener('click', () =>
-  map.easeTo({ pitch: map.getPitch() < 10 ? HOME_VIEW.pitch : 0, duration: 700 }),
+  map.easeTo({ pitch: map.getPitch() < 10 ? RESORT_VIEW.pitch : 0, duration: 700 }),
 );
 document.getElementById('zoom-in')!.addEventListener('click', () => map.zoomIn());
 document.getElementById('zoom-out')!.addEventListener('click', () => map.zoomOut());
@@ -117,13 +132,54 @@ map.once('load', () => {
   if (saveData) return;
   const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1500));
   idle(() => {
-    dataReady.then(([r]) => {
-      const first = r.features.find((f) => f.properties.headline && f.properties.videoId) ?? r.features.find((f) => f.properties.videoId);
+    dataReady.then(([r, l]) => {
+      // the Télécentre is the highlighted one, so it's the likeliest first tap
+      const first =
+        l.features.find((f) => f.properties.name === TELECENTRE && f.properties.videoId) ??
+        r.features.find((f) => f.properties.videoId);
       if (first) prewarmVideo(first.properties.videoId);
     });
   });
 });
 setTimeout(hideSplash, 8000);
+
+// ---------------------------------------------------------------------------
+// Smooth panning on phones. While the map moves: the glass panels drop their
+// backdrop blur (iOS would re-blur them every frame over the moving map) and
+// the map renders at 1.5x instead of 2x. Both come back ~200 ms after it stops.
+// ---------------------------------------------------------------------------
+
+const fullRatio = Math.min(window.devicePixelRatio || 1, 2);
+let settleTimer = 0;
+let moving = false;
+let probing = false; // frame() moves the camera invisibly to measure; ignore those
+let ratioChanging = false; // setPixelRatio() resizes the map, which fires move events itself
+function setRatio(r: number) {
+  if (map.getPixelRatio() === r) return;
+  ratioChanging = true;
+  try {
+    map.setPixelRatio(r);
+  } finally {
+    ratioChanging = false;
+  }
+}
+map.on('movestart', () => {
+  if (probing || ratioChanging) return;
+  clearTimeout(settleTimer);
+  if (moving) return;
+  moving = true;
+  document.body.classList.add('map-moving');
+  if (isPhone && fullRatio > 1.5) setRatio(1.5);
+});
+map.on('moveend', () => {
+  if (probing || ratioChanging) return;
+  clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    moving = false;
+    document.body.classList.remove('map-moving');
+    if (isPhone) setRatio(fullRatio);
+  }, 200);
+});
 
 // Offline + instant repeat visits: cache the app and every tile seen (public/sw.js).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
@@ -152,6 +208,26 @@ function lineLength(c: GeoJSON.Position[]): number {
   let d = 0;
   for (let i = 1; i < c.length; i++) d += Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]);
   return d;
+}
+
+/** Point `f` of the way along the longest line, starting from the end nearer the apartment. */
+function alongFromHome(features: Feat[], f: number): GeoJSON.Position | null {
+  const lines = features.flatMap((x) => lineCoords(x.geometry));
+  if (!lines.length) return null;
+  let line = lines.reduce((a, b) => (lineLength(b) > lineLength(a) ? b : a));
+  const d = (p: GeoJSON.Position) => Math.hypot(p[0] - APARTMENT[0], p[1] - APARTMENT[1]);
+  if (d(line[0]) > d(line[line.length - 1])) line = [...line].reverse();
+  const target = lineLength(line) * f;
+  let acc = 0;
+  for (let i = 1; i < line.length; i++) {
+    const seg = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    if (acc + seg >= target) {
+      const t = (target - acc) / (seg || 1);
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+    }
+    acc += seg;
+  }
+  return line[line.length - 1];
 }
 
 function midpoint(features: Feat[]): GeoJSON.Position | null {
@@ -195,7 +271,9 @@ async function loadData() {
   (map.getSource('lifts') as GeoJSONSource).setData(lifts);
 
   const tele = lifts.features.filter((f) => f.properties.name === TELECENTRE);
-  const teleMid = midpoint(tele);
+  // Label + ▶ part-way up the lift, not at its middle: the middle is right by
+  // the apartment pin, which would cover it.
+  const teleMid = alongFromHome(tele, 0.72) ?? midpoint(tele);
   if (teleMid) {
     (map.getSource('telecentre-point') as GeoJSONSource).setData({
       type: 'Feature',
@@ -225,7 +303,7 @@ async function loadData() {
       });
     }
   }
-  (map.getSource('headline-points') as GeoJSONSource).setData({ type: 'FeatureCollection', features: points });
+  (map.getSource('video-points') as GeoJSONSource).setData({ type: 'FeatureCollection', features: points });
 }
 
 // ---------------------------------------------------------------------------
@@ -248,8 +326,59 @@ function foldLegendOnPhone() {
   legendBtn.setAttribute('aria-expanded', 'false');
 }
 
+let ride: Ride | null = null;
+
+function stopRide() {
+  ride?.stop(); // its onEnd resets the sheet
+  ride = null;
+}
+
+/** The map area left free by the open sheet (phones: above it; desktop: left of it). */
+const freeArea = () => {
+  const inset = sheetInsets();
+  return { bottom: window.innerHeight - inset.bottom, right: window.innerWidth - inset.right };
+};
+
+function rideHooks(kind: 'run' | 'lift', segs: Feat[], p: Record<string, any>) {
+  const lines = segs.flatMap((f) => (f.geometry.type.endsWith('Polygon') ? [] : lineCoords(f.geometry)));
+  if (!lines.length) return undefined;
+  const reduced = prefersReducedMotion();
+  const color = kind === 'lift' ? TELECENTRE_COLOR : (GRADE_COLORS[p.grade as Grade] ?? UNKNOWN_RUN);
+  return {
+    label: reduced ? 'View route' : 'Ride it',
+    start() {
+      if (reduced) {
+        const inset = sheetInsets();
+        frameRoute(map, kind, lines, { top: 60, left: 40, right: inset.right + 40, bottom: inset.bottom + 40 });
+        return;
+      }
+      stopRide();
+      setRiding(true); // compact sheet first, so the free area is measured right
+      requestAnimationFrame(() => {
+        ride = startRide(map, {
+          kind,
+          lines,
+          start: p.videoId ? (p.start ?? 0) : undefined,
+          end: p.end,
+          hasVideo: !!p.videoId,
+          color,
+          free: freeArea(),
+          onProgress: setRideProgress,
+          onEnd: () => {
+            ride = null;
+            setRiding(false);
+          },
+        });
+        if (!ride) setRiding(false);
+      });
+    },
+    stop: stopRide,
+  };
+}
+
 function select(kind: 'run' | 'lift', props: Record<string, any>) {
   closePinPopup();
+  stopRide();
   const segs = segmentsOf(kind, props);
   const p = segs[0]?.properties ?? props;
   openSheet(
@@ -262,7 +391,11 @@ function select(kind: 'run' | 'lift', props: Record<string, any>) {
       videoId: p.videoId,
       start: p.start,
     },
-    () => highlight([]),
+    () => {
+      stopRide();
+      highlight([]);
+    },
+    rideHooks(kind, segs, p),
   );
   highlight(segs);
 
@@ -273,60 +406,102 @@ function select(kind: 'run' | 'lift', props: Record<string, any>) {
   }
 }
 
-/** Ease the camera to show the whole run/lift in the part of the map the sheet leaves free. */
+/**
+ * Show the whole run/lift in the part of the map the sheet leaves free, in one
+ * smooth move.
+ *
+ * fitBounds works on flat 2D bounds; with tilted 3D terrain the high end of a
+ * long run (Pic Blanc, 3300 m) projects above the frame. So the final view is
+ * worked out first, invisibly: jump the camera there, measure where the line
+ * really lands (terrain included), zoom out / recentre to fit, a few times,
+ * then put the camera back. That all happens inside one task, before the next
+ * frame is drawn. Then a single animated move goes to the result.
+ */
+/** Move a camera centre so the view shifts by (dx, dy) screen pixels (flat-ground estimate). */
+function shiftByPixels(c: maplibregl.LngLat, dx: number, dy: number, v: { zoom: number; bearing: number; pitch: number }) {
+  const mpp = (78271.5 * Math.cos((c.lat * Math.PI) / 180)) / 2 ** v.zoom; // metres per CSS pixel
+  const right = dx * mpp;
+  const forward = (-dy * mpp) / Math.max(Math.cos((v.pitch * Math.PI) / 180), 0.35);
+  const b = (v.bearing * Math.PI) / 180;
+  const east = right * Math.cos(b) + forward * Math.sin(b);
+  const north = -right * Math.sin(b) + forward * Math.cos(b);
+  return new maplibregl.LngLat(c.lng + east / (111320 * Math.cos((c.lat * Math.PI) / 180)), c.lat + north / 111320);
+}
+
 function frame(segs: Feat[], bounds: maplibregl.LngLatBounds) {
   const pad = Math.min(60, window.innerWidth * 0.12);
   const inset = sheetInsets();
-  const box = {
-    left: pad,
-    top: pad + 20,
-    right: window.innerWidth - inset.right - pad,
-    bottom: window.innerHeight - inset.bottom - pad,
-  };
-  map.fitBounds(bounds, {
-    padding: { top: box.top, left: box.left, right: window.innerWidth - box.right, bottom: window.innerHeight - box.bottom },
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const box = { left: pad, top: pad + 20, right: W - inset.right - pad, bottom: H - inset.bottom - pad };
+  const target = map.cameraForBounds(bounds, {
+    padding: { top: box.top, left: box.left, right: W - box.right, bottom: H - box.bottom },
+    bearing: map.getBearing(),
+    maxZoom: 16,
+  });
+  if (!target?.center || target.zoom === undefined) return;
+  let view = {
+    center: maplibregl.LngLat.convert(target.center),
+    zoom: target.zoom,
     bearing: map.getBearing(),
     pitch: Math.min(map.getPitch(), 55),
-    maxZoom: 16,
-    duration: 1200,
-  });
-
-  // fitBounds works on flat 2D bounds; with tilted 3D terrain the high end of
-  // a long run (Pic Blanc, 3300 m) projects above the frame. After each move
-  // (when terrain heights are current) measure where the line really lands
-  // and zoom out around the middle of the free area until it fits.
-  const pts = segs.flatMap((f) => lineCoords(f.geometry)).flat();
-  const mid: [number, number] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
-  let tries = 0;
-  const check = () => {
-    if (++tries > 4) return;
-    const proj = pts.map((p) => map.project([p[0], p[1]]));
-    // distance of the furthest point from the box centre, relative to the box half-size
-    let over = 0;
-    for (const q of proj) {
-      over = Math.max(
-        over,
-        Math.abs(q.x - mid[0]) / ((box.right - box.left) / 2),
-        Math.abs(q.y - mid[1]) / ((box.bottom - box.top) / 2),
-      );
-    }
-    if (!Number.isFinite(over) || over <= 1.02) return;
-    map.once('moveend', check);
-    map.easeTo({
-      zoom: map.getZoom() - Math.min(Math.max(Math.log2(over * 1.08), 0.25), 1.5),
-      around: map.unproject(mid),
-      duration: 500,
-    });
+    padding: MOVE.padding,
   };
-  map.once('moveend', check);
+
+  const pts = segs.flatMap((f) => lineCoords(f.geometry)).flat();
+  const mid = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+  const before = {
+    center: map.getCenter(),
+    zoom: map.getZoom(),
+    bearing: map.getBearing(),
+    pitch: map.getPitch(),
+    padding: map.getPadding(),
+    elevation: map.transform.elevation,
+  };
+  probing = true;
+  try {
+    for (let i = 0; i < 5; i++) {
+      // at the ground height there, which is where the flight + settle end up
+      map.jumpTo({ ...view, elevation: map.queryTerrainElevation(view.center) ?? undefined });
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const p of pts) {
+        const q = map.project([p[0], p[1]]);
+        minX = Math.min(minX, q.x);
+        maxX = Math.max(maxX, q.x);
+        minY = Math.min(minY, q.y);
+        maxY = Math.max(maxY, q.y);
+      }
+      if (!Number.isFinite(minX)) break;
+      const over = Math.max((maxX - minX) / (box.right - box.left), (maxY - minY) / (box.bottom - box.top));
+      // move the camera so the line's middle lands on the free box's middle
+      const dx = (minX + maxX) / 2 - mid.x;
+      const dy = (minY + maxY) / 2 - mid.y;
+      // (not map.unproject: over terrain it reads the depth of the last frame
+      // actually drawn, which these invisible jumps never draw)
+      const center = shiftByPixels(view.center, dx, dy, view);
+      const dz = over > 1.02 ? -Math.min(Math.log2(over * 1.04), 1.5) : 0;
+      view = { ...view, center, zoom: Math.min(view.zoom + dz, 16) };
+      if (dz === 0 && Math.abs(dx) < 10 && Math.abs(dy) < 10) break;
+    }
+  } finally {
+    map.jumpTo(before);
+    probing = false;
+  }
+  map.flyTo({ ...view, ...MOVE });
+  settleElevation();
 }
 
+let pins: PinLayer | null = null;
+
 map.on('click', (e) => {
-  // Taps on a pin open its popup (handled by the marker); don't also select the run under it.
-  if ((e.originalEvent.target as Element | null)?.closest?.('.maplibregl-marker')) return;
-  // Every tap on the map dismisses what was open before it.
-  closePinPopup();
   foldLegendOnPhone();
+  // Pins and "N places" bubbles first: they sit on top of everything.
+  if (pins?.handleClick(e)) return;
+  // Every other tap on the map dismisses what was open before it.
+  closePinPopup();
   const r = 12; // generous touch radius
   const hits = map.queryRenderedFeatures(
     [
@@ -342,7 +517,8 @@ map.on('click', (e) => {
   // Prefer the closest-to-top layer, then lifts over runs (lifts sit on top of runs).
   hits.sort((a, b) => TAPPABLE_LAYERS.indexOf(a.layer.id) - TAPPABLE_LAYERS.indexOf(b.layer.id));
   const f = hits[0];
-  select(f.layer.id === 'lifts-hit' ? 'lift' : 'run', f.properties);
+  if (f.layer.id === 'telecentre-label') select('lift', { name: TELECENTRE });
+  else select(f.layer.id === 'lifts-hit' ? 'lift' : 'run', f.properties);
 });
 
 for (const id of TAPPABLE_LAYERS) {
@@ -405,30 +581,82 @@ map.once('style.load', async () => {
       type: 'line',
       source: SELECTED_SOURCE,
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.85, 'line-blur': 2 },
+      // a plain wider white line under the selected run (no blur: blur is costly at 2x)
+      paint: {
+        'line-color': '#ffffff',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 14, 10, 17, 16],
+        'line-opacity': 0.9,
+      },
     },
     'runs-line',
   );
 
   await loadData();
-  const pins = await addPins(map, pinsReady, () => {
-    closeSheet();
-    foldLegendOnPhone();
-  });
+  pins = await addPins(
+    map,
+    pinsReady,
+    () => {
+      closeSheet();
+      foldLegendOnPhone();
+    },
+    settleElevation,
+  );
 
-  const shopsBtn = document.getElementById('shops-toggle') as HTMLButtonElement;
-  shopsBtn.addEventListener('click', () => {
-    const on = shopsBtn.getAttribute('aria-pressed') !== 'true';
-    shopsBtn.setAttribute('aria-pressed', String(on));
-    pins.setShopsVisible(on);
-  });
-
-  document.getElementById('home-btn')!.addEventListener('click', () => {
-    closeSheet();
-    closePinPopup();
-    map.flyTo({ ...HOME_VIEW, duration: 2000, essential: true });
-  });
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.icon-toggle')) {
+    btn.addEventListener('click', () => {
+      const on = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(on));
+      pins?.setVisible(btn.dataset.kind as 'shop' | 'food', on);
+    });
+  }
 });
 
-// Handy while developing: expose the map for console inspection.
-(window as unknown as { map: maplibregl.Map }).map = map;
+const goTo = (view: typeof TOWN_VIEW) => {
+  closeSheet();
+  closePinPopup();
+  foldLegendOnPhone();
+  map.flyTo({ ...view, ...MOVE });
+  settleElevation();
+};
+
+/**
+ * After a programmatic flight, MapLibre keeps the centre height it estimated
+ * from the coarse terrain seen at take-off, which can be ~200 m off once the
+ * detailed terrain arrives, shifting the whole view up or down. Ease it onto
+ * the real ground (a small, quick settle).
+ */
+let userMoves = 0;
+map.on('movestart', (e) => {
+  if ((e as { originalEvent?: Event }).originalEvent) userMoves++;
+});
+function settleElevation() {
+  const mark = userMoves;
+  // The detailed terrain tiles are requested only once the flight ends, so look
+  // a few times over the next ~1.5 s; stop as soon as the user takes over.
+  map.once('moveend', () => {
+    const check = (tries: number) => {
+      if (probing || ride || userMoves !== mark || map.isMoving()) return;
+      const ground = map.queryTerrainElevation(map.getCenter());
+      const from = map.transform.elevation;
+      if (ground !== null && Math.abs(ground - from) > 15) {
+        // easeTo/flyTo ignore `elevation` (only jumpTo honours it), so animate it here
+        const t0 = performance.now();
+        const step = () => {
+          if (userMoves !== mark) return;
+          const t = Math.min((performance.now() - t0) / 450, 1);
+          map.jumpTo({ elevation: from + (ground - from) * (1 - (1 - t) ** 3) });
+          if (t < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      } else if (tries > 0) {
+        setTimeout(() => check(tries - 1), 350);
+      }
+    };
+    setTimeout(() => check(4), 150);
+  });
+}
+document.getElementById('home-btn')!.addEventListener('click', () => goTo(TOWN_VIEW));
+document.getElementById('resort-btn')!.addEventListener('click', () => goTo(RESORT_VIEW));
+
+// Handy while developing: the map and a run picker, from the console.
+Object.assign(window, { map, selectRun: (name: string) => select('run', { name, grade: runs.features.find((f) => f.properties.name === name)?.properties.grade }) });

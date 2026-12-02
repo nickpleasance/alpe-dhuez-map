@@ -89,7 +89,8 @@
           <li><i class="sw sw-tele"></i>Télécentre (by us)</li>
           <li><span class="sw-icon video"><i data-icon="play" data-size="12"></i></span>Tap ▶ to watch the run</li>
           <li><span class="sw-icon home"><i data-icon="home" data-size="14"></i></span>Our apartment</li>
-          <li><span class="sw-icon"><i data-icon="cocktail" data-size="13"></i></span>Après</li>
+          <li><span class="sw-icon"><i data-icon="cocktail" data-size="13"></i></span>Bars + clubs</li>
+          <li><span class="sw-icon food"><i data-icon="fork" data-size="13"></i></span>Food (toggle below)</li>
           <li><span class="sw-icon shop"><i data-icon="cart" data-size="13"></i></span>Shops (toggle below)</li>
         </ul>
         <p class="legend-note">
@@ -117,8 +118,10 @@
           <button class="chip press" type="button" data-grade="black" aria-pressed="true"><i></i>Black</button>
         </div>
         <div class="actions">
-          <button id="home-btn" class="action primary press" type="button"><i data-icon="home" data-size="18"></i>Back to apartment</button>
-          <button id="shops-toggle" class="action toggle press" type="button" aria-pressed="false"><i data-icon="cart" data-size="18"></i>Shops</button>
+          <button id="home-btn" class="action primary press" type="button" aria-label="Back to apartment"><i data-icon="home" data-size="18"></i><span><span class="wide-only">Back to a</span><span class="narrow-only">A</span>partment</span></button>
+          <button id="resort-btn" class="action press" type="button" aria-label="Whole resort"><i data-icon="mountain" data-size="18"></i><span><span class="wide-only">Whole r</span><span class="narrow-only">R</span>esort</span></button>
+          <button id="shops-toggle" class="action toggle icon-toggle press" type="button" aria-pressed="false" aria-label="Shops" data-kind="shop"><i data-icon="cart" data-size="18"></i><span class="wide-only">Shops</span></button>
+          <button id="food-toggle" class="action toggle icon-toggle press" type="button" aria-pressed="false" aria-label="Food" data-kind="food"><i data-icon="fork" data-size="18"></i><span class="wide-only">Food</span></button>
         </div>
       </div>
     </nav>
@@ -135,6 +138,10 @@
       </header>
       <p class="sheet-blurb"></p>
       <div class="sheet-video" hidden></div>
+      <div class="sheet-ride" hidden>
+        <button class="ride-btn press" type="button" aria-pressed="false"></button>
+        <div class="ride-progress" aria-hidden="true"><i></i></div>
+      </div>
       <a class="sheet-yt" href="#" target="_blank" rel="noopener" hidden>Watch on YouTube <i data-icon="external" data-size="14"></i></a>
     </section>
 

@@ -1,12 +1,13 @@
 {
-  "_notes": "lat/lng checked against ESRI satellite imagery. 'approx: true' = no exact source; placed by street numbering, confirm on Street View. streetview: null hides the Street View button.",
+  "_notes": "lat/lng checked against ESRI satellite imagery and OpenStreetMap. 'approx: true' = no exact source. Only the apartment has a Street View button. 'when' = opening/party times, 'price' = food prices.",
   "pins": [
     {
       "id": "home",
       "name": "Résidence Maison de l'Alpe",
       "category": "home",
       "icon": "home",
-      "note": "63 route de la Poste, Vieil Alpe. Our apartment, right at the bottom of the Télécentre and ~50 m from the slopes.",
+      "address": "63 route de la Poste, Vieil Alpe",
+      "note": "Our apartment, right at the bottom of the Télécentre and ~50 m from the slopes.",
       "lat": 45.09088,
       "lng": 6.06492,
       "streetview": {
@@ -20,21 +21,23 @@
       "name": "La Folie Douce",
       "category": "apres",
       "icon": "cocktail",
-      "note": "Top of Marmottes 1 from Les Bergers, 2300 m. Après-ski on the mountain: ski down after!",
+      "address": "Top of Marmottes 1, 2300 m",
+      "note": "The big on-mountain party, DJs and dancers. Get there ~2pm.",
+      "when": "Party from ~2:30pm",
       "lat": 45.103971,
       "lng": 6.096168,
-      "link": "https://www.lafoliedouce.com",
-      "streetview": null
+      "link": "https://www.lafoliedouce.com"
     },
     {
       "id": "moose",
       "name": "Moose Bar",
       "category": "apres",
       "icon": "beer",
-      "note": "82 route des Outaris. Big après-ski bar with live sets.",
-      "lat": 45.08893,
-      "lng": 6.073,
-      "approx": true,
+      "address": "82 rue des Outaris",
+      "note": "Big après bar with live sets.",
+      "when": "Afternoons",
+      "lat": 45.08895,
+      "lng": 6.0728,
       "link": "https://moosebar.com"
     },
     {
@@ -42,16 +45,85 @@
       "name": "Underground Bar (\"The Undie\")",
       "category": "apres",
       "icon": "music",
-      "note": "164 chemin de la Chapelle. Live music, a two-minute walk from the apartment.",
+      "address": "164 chemin de la Chapelle",
+      "note": "Live music, London-Underground theme, cheap-ish beer. Pizza from Le Chamois next door.",
+      "when": "Après from 4pm",
       "lat": 45.090231,
       "lng": 6.066293
+    },
+    {
+      "id": "smithys",
+      "name": "Smithy's Tavern",
+      "category": "apres",
+      "icon": "beer",
+      "address": "131 route du Coulet",
+      "note": "Covers band, table dancing later on, mostly Brits. Thursdays are the big night. Tex-Mex food (book dinner ~6:30). The Zoo Bar is attached.",
+      "when": "Band from ~6pm",
+      "lat": 45.0921,
+      "lng": 6.06459
+    },
+    {
+      "id": "eight-caves",
+      "name": "Eight Bar × Les Caves de l'Alpe",
+      "category": "apres",
+      "icon": "music",
+      "address": "188 route du Coulet",
+      "note": "Bar upstairs, free-entry club downstairs. Younger crowd, electronic music.",
+      "when": "Bar 4pm–2am · club midnight–5:30",
+      "lat": 45.091851,
+      "lng": 6.065336
+    },
+    {
+      "id": "igloo",
+      "name": "L'Igloo",
+      "category": "apres",
+      "icon": "music",
+      "address": "161 route du Coulet",
+      "note": "The resort's main club: themed nights, guest DJs. Free entry except guest-DJ nights.",
+      "when": "Midnight–5:30",
+      "lat": 45.09203,
+      "lng": 6.06475
+    },
+    {
+      "id": "genepi",
+      "name": "Le Génépi",
+      "category": "food",
+      "icon": "fork",
+      "address": "55 route Romaine, Vieil Alpe",
+      "note": "The \"nice dinner\" pick: modern French bistro, very well reviewed. Book ahead!",
+      "price": "2 courses €40, 3 courses €50",
+      "lat": 45.090189,
+      "lng": 6.06429
+    },
+    {
+      "id": "fondue",
+      "name": "La Fondue en Folie",
+      "category": "food",
+      "icon": "fork",
+      "address": "65 avenue des Jeux",
+      "note": "Fondue night for the group.",
+      "when": "Opens 5:30pm",
+      "lat": 45.09048,
+      "lng": 6.06783
+    },
+    {
+      "id": "trappeur",
+      "name": "Le Trappeur",
+      "category": "food",
+      "icon": "fork",
+      "address": "Rond-Point des Pistes, below the Pic Blanc gondola",
+      "note": "Best-burger reputation, seasonaire favourite. Check it's open in winter.",
+      "price": "~€25 avg",
+      "lat": 45.09606,
+      "lng": 6.07006
     },
     {
       "id": "sherpa",
       "name": "Sherpa",
       "category": "shop",
       "icon": "cart",
-      "note": "96 route de la Poste. Closest shop, a few doors up from the apartment.",
+      "address": "96 route de la Poste",
+      "note": "Closest shop, a few doors up from the apartment.",
       "lat": 45.09125,
       "lng": 6.0649,
       "approx": true
@@ -61,7 +133,9 @@
       "name": "Carrefour Montagne",
       "category": "shop",
       "icon": "cart",
-      "note": "15 avenue de l'Étendard. Bigger supermarket in the resort centre. Open 7am–8pm.",
+      "address": "15 avenue de l'Étendard",
+      "note": "Bigger supermarket in the resort centre.",
+      "when": "7am–8pm",
       "lat": 45.093029,
       "lng": 6.069044
     },
@@ -70,7 +144,8 @@
       "name": "Spar",
       "category": "shop",
       "icon": "cart",
-      "note": "205 avenue des Jeux.",
+      "address": "205 avenue des Jeux",
+      "note": "Mini-market on the main street.",
       "lat": 45.091979,
       "lng": 6.067812
     }

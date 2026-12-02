@@ -371,6 +371,8 @@ def attach_videos(runs: list[dict], lifts: list[dict]) -> None:
                 p = f["properties"]
                 p["videoId"] = e["videoId"]
                 p["start"] = e.get("start", 0)
+                if e.get("end"):  # = the next chapter's start: where "Ride it" stops
+                    p["end"] = e["end"]
                 if e.get("headline"):
                     p["headline"] = True
                 if e.get("blurb"):

@@ -24,7 +24,20 @@
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --spring: cubic-bezier(0.32, 0.72, 0, 1); /* iOS sheet curve */
+  --snap: cubic-bezier(0.2, 0.8, 0.2, 1); /* quick settle: sheet, presses */
+  --food: #e8590c;
   color-scheme: light;
+}
+
+/* Phones: no backdrop blur at all. Over a moving WebGL map, iOS re-blurs every
+   panel on every frame, which is most of what made panning choppy. A nearly
+   opaque fill looks almost the same. */
+@media (pointer: coarse) {
+  :root {
+    --blur: none;
+    --glass: rgba(250, 251, 253, 0.93);
+    --glass-strong: rgba(250, 251, 253, 0.97);
+  }
 }
 
 * {
@@ -76,6 +89,14 @@ a:focus-visible {
   border: 0.5px solid rgba(255, 255, 255, 0.7);
   box-shadow: var(--shadow), inset 0 0 0 0.5px var(--hair);
 }
+/* While the map moves (desktop), drop the blur too; it comes back when it stops */
+body.map-moving .glass,
+body.map-moving .maplibregl-popup-content,
+body.map-moving .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--glass-strong);
+}
 /* Without backdrop blur, fall back to a near-opaque panel so text stays readable */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass {
@@ -83,13 +104,19 @@ a:focus-visible {
   }
 }
 
-/* Springy press feedback, like a UIKit button */
+/* Quick press feedback, like a UIKit button. touch-action: manipulation removes
+   the browser's double-tap-zoom wait, so taps register immediately. */
+button,
+a,
 .press {
-  transition: transform 0.35s var(--spring), background-color 0.2s, opacity 0.2s, color 0.2s;
+  touch-action: manipulation;
+}
+.press {
+  transition: transform 0.3s var(--snap), background-color 0.2s, opacity 0.2s, color 0.2s;
 }
 .press:active {
-  transform: scale(0.95);
-  transition-duration: 0.08s;
+  transform: scale(0.96);
+  transition-duration: 0.06s;
 }
 
 .icon {
@@ -274,6 +301,9 @@ a:focus-visible {
 .sw-icon.shop {
   background: var(--shop);
 }
+.sw-icon.food {
+  background: var(--food);
+}
 .sw-icon.video {
   background: var(--blue);
   box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(20, 30, 50, 0.4);
@@ -373,79 +403,48 @@ a:focus-visible {
   background: var(--ink);
   color: #fff;
 }
-.toggle[aria-pressed='true'] {
+/* Shops / Food: round icon toggles on phones, with a label on wider screens */
+.icon-toggle {
+  flex: none;
+  min-width: 48px;
+  padding: 0 13px;
+}
+.toggle[data-kind='shop'][aria-pressed='true'] {
   background: var(--shop);
   color: #fff;
 }
-
-/* ---------------- Pins ---------------- */
-
-.pin {
-  /* no `position` here: .maplibregl-marker must stay position:absolute */
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 0 0 8px; /* room for the pointer tail */
+.toggle[data-kind='food'][aria-pressed='true'] {
+  background: var(--food);
+  color: #fff;
 }
-.pin-head {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
+.narrow-only {
+  display: none;
+}
+@media (max-width: 520px) {
+  .wide-only {
+    display: none;
+  }
+  .narrow-only {
+    display: inline;
+  }
+  .action {
+    padding: 0 12px;
+  }
+  .icon-toggle {
+    padding: 0;
+  }
+}
+
+/* ---------------- Pins (drawn on the map by the GPU, see pins.ts) ---------------- */
+
+/* "You are here" dot during a ride */
+.ride-dot {
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  color: #fff;
-  background: var(--apres);
-  border: 2.5px solid #fff;
-  box-shadow: 0 2px 4px rgba(20, 26, 34, 0.18), 0 6px 14px rgba(20, 26, 34, 0.22);
-  transition: transform 0.4s var(--spring);
-}
-.pin:active .pin-head {
-  transform: scale(0.9);
-  transition-duration: 0.08s;
-}
-.pin-head::after {
-  /* pointer tail */
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: calc(100% + 1px);
-  transform: translateX(-50%);
-  border: 6px solid transparent;
-  border-top-color: #fff;
-  border-bottom: 0;
-}
-/* the apartment pin always sits on top of nearby shop/bar pins */
-.pin-home.maplibregl-marker {
-  z-index: 2;
-}
-.pin-home .pin-head {
-  width: 48px;
-  height: 48px;
-  color: var(--ink);
-  background: var(--accent);
-  border-width: 3px;
-}
-.pin-shop .pin-head {
-  width: 30px;
-  height: 30px;
-  background: var(--shop);
-}
-.pin-label {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  transform: translateX(-50%);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--glass-strong);
-  -webkit-backdrop-filter: var(--blur);
-  backdrop-filter: var(--blur);
-  color: var(--ink);
-  font-weight: 650;
-  font-size: 13px;
-  white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(20, 26, 34, 0.18), inset 0 0 0 0.5px var(--hair);
+  background: var(--c, var(--blue));
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--c, var(--blue)) 30%, transparent), 0 2px 6px rgba(20, 26, 34, 0.35);
 }
 
 /* MapLibre popups as glass cards; above every pin (incl. the raised home pin) */
@@ -528,11 +527,42 @@ a:focus-visible {
 .popup-icon-shop {
   background: var(--shop);
 }
+.popup-icon-food {
+  background: var(--food);
+}
 .pin-popup p {
   margin: 0;
-  color: var(--muted);
   font-size: 14px;
   line-height: 1.4;
+}
+.pin-address {
+  color: var(--muted);
+  font-size: 13px !important;
+  margin-top: -4px !important;
+  margin-bottom: 6px !important;
+}
+.pin-note {
+  color: var(--text);
+}
+.pin-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--hair);
+}
+.pin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.pin-row .icon {
+  color: var(--text);
+  opacity: 0.7;
 }
 .pin-actions {
   display: flex;
@@ -576,12 +606,15 @@ a:focus-visible {
   border-radius: 24px 24px 0 0;
   background: var(--glass-strong);
   transform: translateY(105%);
-  transition: transform 0.5s var(--spring), visibility 0.5s;
+  opacity: 0;
+  /* transform + opacity only: both run on the compositor */
+  transition: transform 0.28s var(--snap), opacity 0.2s ease, visibility 0.28s;
   visibility: hidden;
   touch-action: pan-y;
 }
 #sheet.open {
   transform: translateY(var(--drag, 0px));
+  opacity: 1;
   visibility: visible;
 }
 #sheet.dragging {
@@ -689,6 +722,89 @@ a:focus-visible {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+/* ---- "Ride it" ---- */
+.sheet-ride:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.ride-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+  font-size: 15px;
+}
+.ride-btn[aria-pressed='true'] {
+  background: #ff3b30;
+}
+.ride-progress {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.ride-progress i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+#sheet.riding .ride-progress {
+  opacity: 1;
+}
+/* Phones: during a ride the sheet goes compact (small video beside the
+   controls), so the 3D view gets most of the screen. */
+@media (max-width: 899px) {
+  #sheet.riding {
+    display: grid;
+    grid-template-columns: 52% 1fr;
+    column-gap: 12px;
+    align-items: center;
+    padding-bottom: calc(12px + var(--safe-b));
+  }
+  #sheet.riding > .sheet-grip,
+  #sheet.riding > .sheet-head {
+    grid-column: 1 / -1;
+  }
+  #sheet.riding .sheet-title {
+    font-size: 19px;
+    margin-bottom: 4px;
+  }
+  #sheet.riding .sheet-badge {
+    display: none;
+  }
+  #sheet.riding .sheet-blurb,
+  #sheet.riding .sheet-yt {
+    display: none;
+  }
+  #sheet.riding .sheet-video {
+    margin-top: 4px;
+    border-radius: 10px;
+  }
+  #sheet.riding .sheet-ride {
+    margin-top: 4px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #sheet.riding .ride-btn {
+    justify-content: center;
+  }
+  #sheet.riding .sheet-video[hidden] + .sheet-ride {
+    grid-column: 1 / -1;
   }
 }
 .sheet-yt:not([hidden]) {

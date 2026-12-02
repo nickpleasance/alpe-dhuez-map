@@ -17,6 +17,20 @@ let listenTimer = 0;
 let revealTimer = 0;
 let waitingToReveal = false;
 
+/** YouTube player states: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued. */
+export const PLAYING = 1;
+/** Last playback report from the player, and when it arrived (performance.now()). */
+const playback = { time: 0, at: 0, state: -1, rate: 1 };
+
+/**
+ * Where the video is now: the last reported time, moved on by the time since
+ * that report while it's playing (the player only reports a few times a second).
+ */
+export function videoTime(): { time: number; state: number } {
+  const dt = playback.state === PLAYING ? ((performance.now() - playback.at) / 1000) * playback.rate : 0;
+  return { time: playback.time + dt, state: playback.state };
+}
+
 function post(msg: object) {
   iframe?.contentWindow?.postMessage(JSON.stringify({ ...msg, id: 1, channel: 'widget' }), ORIGIN);
 }
@@ -50,6 +64,20 @@ function onMessage(e: MessageEvent) {
     q.forEach((f) => f());
   }
   const state = data.event === 'onStateChange' ? data.info : data.info?.playerState;
+  const info = data.info;
+  if (info && typeof info === 'object') {
+    if (typeof info.currentTime === 'number') {
+      playback.time = info.currentTime;
+      playback.at = performance.now();
+    }
+    if (typeof info.playbackRate === 'number') playback.rate = info.playbackRate;
+  }
+  if (typeof state === 'number' && state !== playback.state) {
+    // re-anchor the clock on every state change, so a pause holds the time
+    playback.time = videoTime().time;
+    playback.at = performance.now();
+    playback.state = state;
+  }
   if (waitingToReveal && state === 1) reveal(); // 1 = playing
 }
 
@@ -67,10 +95,16 @@ export function warmPlayer(container: HTMLElement, videoId: string): void {
   iframe.tabIndex = -1;
   container.append(iframe);
   window.addEventListener('message', onMessage);
-  // The player only starts talking once we say we're listening; repeat until it answers.
+  // The player only starts talking once we say we're listening; repeat until it
+  // answers, but give up after ~10 s (no signal on the mountain, or YouTube
+  // blocked): the sheet's "Watch on YouTube" link still works then.
   iframe.addEventListener('load', () => {
     clearInterval(listenTimer);
-    listenTimer = window.setInterval(() => post({ event: 'listening' }), 250);
+    let tries = 0;
+    listenTimer = window.setInterval(() => {
+      if (ready || ++tries > 40) clearInterval(listenTimer);
+      else post({ event: 'listening' });
+    }, 250);
     post({ event: 'listening' });
   });
 }
@@ -84,8 +118,20 @@ export function playVideo(container: HTMLElement, videoId: string, start: number
   // If autoplay is blocked or slow, still show the player (with its own play button).
   clearTimeout(revealTimer);
   revealTimer = window.setTimeout(reveal, 3500);
+  // until the player reports in, assume the new video sits at its start
+  playback.time = start;
+  playback.at = performance.now();
+  playback.state = -1;
   command('mute');
   command('loadVideoById', [{ videoId, startSeconds: start }]);
+}
+
+/** Jump to `seconds` in the current video and make sure it's playing. */
+export function seekVideo(seconds: number): void {
+  playback.time = seconds;
+  playback.at = performance.now();
+  command('seekTo', [seconds, true]);
+  command('playVideo');
 }
 
 export function stopVideo(): void {

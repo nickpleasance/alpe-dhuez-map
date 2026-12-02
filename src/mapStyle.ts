@@ -20,7 +20,6 @@ export const GRADE_COLORS: Record<Grade, string> = {
 export const UNKNOWN_RUN = '#9aa3ad';
 export const TELECENTRE = 'Télécentre';
 export const TELECENTRE_COLOR = '#ffb020';
-const GLOW_COLOR = '#fff3b0';
 
 // Absolute URL (tile requests run in workers, which can't resolve relative
 // URLs). Resolve only the base: new URL() would escape the {z}/{x}/{y} braces.
@@ -46,7 +45,7 @@ const C = {
   road: '#ffffff',
   roadCase: '#bfc5cd',
   path: '#aab1ba',
-  building: '#d8d1c7',
+  building: '#e2e3e6', // light grey, so the town reads like a plan
   label: '#3a414b',
   border: '#2b3038',
 };
@@ -60,6 +59,8 @@ const RESORT: GeoJSON.Polygon = {
   coordinates: [[[6.054, 45.083], [6.092, 45.083], [6.092, 45.103], [6.054, 45.103], [6.054, 45.083]]],
 };
 const SHOWN_PEAKS = ['Pic Blanc'];
+// Named at town zoom (spelled as in OpenStreetMap).
+const MAIN_STREETS = ['Avenue des Jeux', 'Route du Coulet', 'Route de la Poste', 'Avenue du Rif Nel'];
 
 /** World polygon with the local area cut out: drawn as the dark border. */
 function outsideMask(): GeoJSON.Feature<GeoJSON.Polygon> {
@@ -81,7 +82,6 @@ const IS_TELECENTRE: FilterSpecification = ['==', ['get', 'name'], TELECENTRE];
 const isLine: FilterSpecification = ['==', ['geometry-type'], 'LineString'];
 const isPolygon: FilterSpecification = ['==', ['geometry-type'], 'Polygon'];
 const isKnownGrade: FilterSpecification = ['in', ['get', 'grade'], ['literal', GRADES]];
-const isHeadline: FilterSpecification = ['==', ['get', 'headline'], true];
 
 const gradeColor: ExpressionSpecification = [
   'match',
@@ -99,22 +99,19 @@ const gradeColor: ExpressionSpecification = [
  */
 export const RUN_LAYER_FILTERS: Record<string, FilterSpecification> = {
   'runs-area': isPolygon,
-  'runs-glow': ['all', isLine, isHeadline],
   'runs-casing': isLine,
   'runs-line': ['all', isLine, isKnownGrade],
   'runs-line-unknown': ['all', isLine, ['!', isKnownGrade]],
   'runs-hit': isLine,
   'runs-label': ['all', isLine, ['has', 'name']],
-  'video-marker': ['all', ['!=', ['get', 'kind'], 'lift'], ['!', isHeadline]],
-  'headline-marker': ['all', ['!=', ['get', 'kind'], 'lift'], isHeadline],
+  'video-marker': ['!=', ['get', 'kind'], 'lift'],
 };
 
 /**
  * Canvas-drawn ▶ badges: a coloured disc with a ring, a white triangle and a
  * soft drop shadow, so they stand out on the white snow.
  *   play-{grade}      every run with a video (white ring)
- *   play-{grade}-top  headline runs (bigger, gold ring)
- *   play-lift         Télécentre
+ *   play-lift         Télécentre (gold ring)
  */
 export function addPlayIcons(map: import('maplibre-gl').Map): void {
   const ratio = 3; // crisp on 3x phone screens
@@ -153,10 +150,8 @@ export function addPlayIcons(map: import('maplibre-gl').Map): void {
   const add = (id: string, img: ImageData) => map.addImage(id, img, { pixelRatio: ratio });
   for (const g of GRADES) {
     add(`play-${g}`, make(GRADE_COLORS[g], '#ffffff', 24, 2.5));
-    add(`play-${g}-top`, make(GRADE_COLORS[g], TELECENTRE_COLOR, 32, 3));
   }
   add('play-unknown', make(UNKNOWN_RUN, '#ffffff', 24, 2.5));
-  add('play-unknown-top', make(UNKNOWN_RUN, TELECENTRE_COLOR, 32, 3));
   add('play-lift', make('#2b3038', TELECENTRE_COLOR, 28, 3));
 }
 
@@ -216,9 +211,9 @@ export const mapStyle: StyleSpecification = {
       attribution: '<a href="https://openskimap.org">OpenSkiMap</a> (ODbL)',
     },
     lifts: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    // Points computed at load: Télécentre label anchor and ▶ markers for headline items.
+    // Points computed at load: Télécentre label anchor and a ▶ marker per run with a video.
     'telecentre-point': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-    'headline-points': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    'video-points': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   layers: [
     { id: 'background', type: 'background', paint: { 'background-color': C.snow } },
@@ -345,15 +340,6 @@ export const mapStyle: StyleSpecification = {
       paint: { 'fill-color': gradeColor, 'fill-opacity': 0.18 },
     },
     {
-      // subtle glow under the headline runs (Sarenne, Le Tunnel)
-      id: 'runs-glow',
-      type: 'line',
-      source: 'runs',
-      filter: RUN_LAYER_FILTERS['runs-glow'],
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': GLOW_COLOR, 'line-opacity': 0.55, 'line-width': lineWidth(8, 12, 20), 'line-blur': 6 },
-    },
-    {
       // light halo so blue/black runs stay readable on dark rock and forest
       id: 'runs-casing',
       type: 'line',
@@ -430,7 +416,16 @@ export const mapStyle: StyleSpecification = {
       paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 },
     },
 
-    // ---- 3D buildings (OpenStreetMap footprints + heights) ----
+    // ---- Buildings (OpenStreetMap footprints + heights) ----
+    {
+      // flat footprints first: they show before the 3D blocks have grown in
+      id: 'buildings-flat',
+      type: 'fill',
+      source: 'base',
+      'source-layer': 'building',
+      minzoom: 14,
+      paint: { 'fill-color': C.building, 'fill-outline-color': '#cfd1d6' },
+    },
     {
       id: 'buildings-3d',
       type: 'fill-extrusion',
@@ -448,6 +443,25 @@ export const mapStyle: StyleSpecification = {
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
         'fill-extrusion-opacity': 0.92,
       },
+    },
+    {
+      // the main village streets, named at town zoom so people can picture the walk
+      id: 'street-labels',
+      type: 'symbol',
+      source: 'base',
+      'source-layer': 'transportation_name',
+      minzoom: 14.5,
+      filter: ['in', ['get', 'name'], ['literal', MAIN_STREETS]],
+      layout: {
+        'symbol-placement': 'line',
+        'text-field': ['get', 'name'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 14.5, 11.5, 17, 14],
+        'text-pitch-alignment': 'viewport',
+        'text-max-angle': 30,
+        'symbol-spacing': 320,
+      },
+      paint: { 'text-color': '#4a525d', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
     },
 
     // ---- Labels ----
@@ -534,16 +548,15 @@ export const mapStyle: StyleSpecification = {
         'text-field': 'Télécentre',
         'text-font': ['Noto Sans Medium'],
         'text-size': 13,
-        'text-allow-overlap': true,
-        // ▶ badge sits on the lift itself, label to its left
+        // ▶ badge sits on the lift itself; the name goes on whichever side is
+        // free, and steps aside (hides) rather than covering the apartment pin
         'icon-image': 'play-lift',
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
-        // to the left of the lift, so it doesn't collide with the apartment pin's label
-        // up and to the left, clear of the apartment pin that sits at its foot
-        'text-anchor': 'bottom-right',
-        'text-justify': 'right',
-        'text-offset': [-0.9, -0.5],
+        'text-optional': true,
+        'text-variable-anchor': ['bottom-right', 'top-left', 'right', 'left'],
+        'text-radial-offset': 1.1,
+        'text-justify': 'auto',
       },
       paint: { 'text-color': '#2b3038', 'text-halo-color': TELECENTRE_COLOR, 'text-halo-width': 2.5 },
     },
@@ -553,24 +566,13 @@ export const mapStyle: StyleSpecification = {
       // Above the text labels, so a badge wins over a run name.
       id: 'video-marker',
       type: 'symbol',
-      source: 'headline-points',
+      source: 'video-points',
       filter: RUN_LAYER_FILTERS['video-marker'],
       layout: {
         'icon-image': ['concat', 'play-', ['get', 'grade']],
         'icon-padding': 3,
         // longer runs first, so the big ones keep their badge when crowded
         'symbol-sort-key': ['-', 0, ['coalesce', ['get', 'length'], 0]],
-      },
-    },
-    {
-      // bigger gold-ringed ▶ on the headline runs (Sarenne, Tunnel): always shown
-      id: 'headline-marker',
-      type: 'symbol',
-      source: 'headline-points',
-      filter: RUN_LAYER_FILTERS['headline-marker'],
-      layout: {
-        'icon-image': ['concat', 'play-', ['get', 'grade'], '-top'],
-        'icon-allow-overlap': true,
       },
     },
   ],
@@ -587,4 +589,4 @@ export const mapStyle: StyleSpecification = {
 };
 
 /** Layers a tap can select, topmost first. */
-export const TAPPABLE_LAYERS = ['headline-marker', 'video-marker', 'lifts-hit', 'runs-hit'];
+export const TAPPABLE_LAYERS = ['telecentre-label', 'video-marker', 'lifts-hit', 'runs-hit'];
