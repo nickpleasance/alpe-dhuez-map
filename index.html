@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#2b3038" />
+    <title>Alpe d'Huez Ski Map</title>
+    <meta name="description" content="3D map of Alpe d'Huez: where we're staying, every run and lift by difficulty, and videos of the best runs." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏔️</text></svg>" />
+
+    <!-- Link preview (WhatsApp, iMessage, Slack…). og:image must be an absolute URL:
+         VITE_SITE_URL is set in .env for local builds and by the deploy workflow. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Alpe d'Huez Ski Map" />
+    <meta property="og:title" content="⛷️ Alpe d'Huez 2027: our ski map" />
+    <meta property="og:description" content="3D map of where we're staying, every run and lift by difficulty, and videos of the best runs. Tap a run to watch it." />
+    <meta property="og:url" content="%VITE_SITE_URL%" />
+    <meta property="og:image" content="%VITE_SITE_URL%og-image.jpg" />
+    <meta property="og:image:secure_url" content="%VITE_SITE_URL%og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="3D satellite view of the Alpe d'Huez ski area with coloured runs" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <!-- Legend (folds away on phones) -->
+    <aside id="legend" class="panel" aria-label="Legend">
+      <button id="legend-toggle" class="legend-toggle" type="button" aria-expanded="false" aria-controls="legend-body">
+        <span>Key</span><span class="chev" aria-hidden="true">▾</span>
+      </button>
+      <div id="legend-body" class="legend-body">
+        <ul>
+          <li><i class="sw" style="--c: var(--green)"></i>Green · beginner</li>
+          <li><i class="sw" style="--c: var(--blue)"></i>Blue · easy</li>
+          <li><i class="sw" style="--c: var(--red)"></i>Red · intermediate</li>
+          <li><i class="sw sw-black"></i>Black · difficult</li>
+          <li><i class="sw sw-dash"></i>Ungraded</li>
+          <li><i class="sw sw-lift"></i>Lift</li>
+          <li><i class="sw sw-tele"></i>Télécentre (by us)</li>
+          <li><span class="sw-icon">▶</span>Has a video. Tap the run</li>
+          <li><span class="sw-icon">🏠</span>Our apartment</li>
+          <li><span class="sw-icon">🍾</span>Après</li>
+        </ul>
+        <p class="legend-note">
+          Community map data (OpenStreetMap) may have gaps. For reference, not navigation. See the
+          <a href="https://www.alpedhuez.com/?p=2683" target="_blank" rel="noopener">official piste map ↗</a>
+        </p>
+      </div>
+    </aside>
+
+    <!-- Controls, at the bottom for thumb reach -->
+    <nav id="controls" aria-label="Map controls">
+      <div class="chips" role="group" aria-label="Show runs by difficulty">
+        <button class="chip" type="button" data-grade="green" aria-pressed="true"><i></i>Green</button>
+        <button class="chip" type="button" data-grade="blue" aria-pressed="true"><i></i>Blue</button>
+        <button class="chip" type="button" data-grade="red" aria-pressed="true"><i></i>Red</button>
+        <button class="chip" type="button" data-grade="black" aria-pressed="true"><i></i>Black</button>
+      </div>
+      <div class="actions">
+        <button id="home-btn" class="action" type="button">🏠 Back to apartment</button>
+        <button id="shops-toggle" class="action toggle" type="button" aria-pressed="false">🛒 Shops</button>
+      </div>
+    </nav>
+
+    <!-- Run / lift bottom sheet -->
+    <section id="sheet" aria-hidden="true" aria-live="polite">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <header class="sheet-head">
+        <div>
+          <h2 class="sheet-title"></h2>
+          <span class="sheet-badge"></span>
+        </div>
+        <button class="sheet-close" type="button" aria-label="Close">✕</button>
+      </header>
+      <p class="sheet-blurb"></p>
+      <div class="sheet-video" hidden></div>
+      <a class="sheet-yt" href="#" target="_blank" rel="noopener" hidden>Watch on YouTube ↗</a>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,74 @@
+{
+  "_notes": "lat/lng checked against ESRI satellite imagery. 'approx: true' = no exact source; placed by street numbering, confirm on Street View. streetview: null hides the Street View button.",
+  "pins": [
+    {
+      "id": "home",
+      "name": "Résidence Maison de l'Alpe",
+      "category": "home",
+      "emoji": "🏠",
+      "note": "63 route de la Poste, Vieil Alpe. Our apartment, right at the bottom of the Télécentre and ~50 m from the slopes.",
+      "lat": 45.09088,
+      "lng": 6.06492,
+      "streetview": { "lat": 45.09095, "lng": 6.06530, "heading": 250 }
+    },
+    {
+      "id": "folie-douce",
+      "name": "La Folie Douce",
+      "category": "apres",
+      "emoji": "🍾",
+      "note": "Top of Marmottes 1 from Les Bergers, 2300 m. Après-ski on the mountain: ski down after!",
+      "lat": 45.103971,
+      "lng": 6.096168,
+      "link": "https://www.lafoliedouce.com",
+      "streetview": null
+    },
+    {
+      "id": "moose",
+      "name": "Moose Bar",
+      "category": "apres",
+      "emoji": "🍺",
+      "note": "82 route des Outaris. Big après-ski bar with live sets.",
+      "lat": 45.08893,
+      "lng": 6.07300,
+      "approx": true,
+      "link": "https://moosebar.com"
+    },
+    {
+      "id": "underground",
+      "name": "Underground Bar (\"The Undie\")",
+      "category": "apres",
+      "emoji": "🎸",
+      "note": "164 chemin de la Chapelle. Live music, a two-minute walk from the apartment.",
+      "lat": 45.090231,
+      "lng": 6.066293
+    },
+    {
+      "id": "sherpa",
+      "name": "Sherpa",
+      "category": "shop",
+      "emoji": "🛒",
+      "note": "96 route de la Poste. Closest shop, a few doors up from the apartment.",
+      "lat": 45.09125,
+      "lng": 6.06490,
+      "approx": true
+    },
+    {
+      "id": "carrefour",
+      "name": "Carrefour Montagne",
+      "category": "shop",
+      "emoji": "🛒",
+      "note": "15 avenue de l'Étendard. Bigger supermarket in the resort centre. Open 7am–8pm.",
+      "lat": 45.093029,
+      "lng": 6.069044
+    },
+    {
+      "id": "spar",
+      "name": "Spar",
+      "category": "shop",
+      "emoji": "🛒",
+      "note": "205 avenue des Jeux.",
+      "lat": 45.091979,
+      "lng": 6.067812
+    }
+  ]
+}
