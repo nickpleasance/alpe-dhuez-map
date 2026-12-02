@@ -128,7 +128,9 @@ map.once('render', () => progress(0.4));
   await new Promise<void>((r) => map.once('load', () => r()));
   progress(0.65);
   const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-  if (!saveData) {
+  // Phones: no background player. A YouTube player booted while its box is
+  // hidden plays black on iPhones, so there it starts on the first video tap.
+  if (!saveData && !isPhone) {
     const [r, l] = await dataReady;
     // the Télécentre is the highlighted one, so it's the likeliest first tap
     const first =

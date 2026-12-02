@@ -198,6 +198,7 @@ export function startRide(map: maplibregl.Map, o: RideOptions): Ride | null {
   let useClock = !hasChapter;
   let clock0 = 0; // performance.now() when the clock-timed ride started
   let lastFrame = 0;
+  let lastF = 0;
   let smoothBearing = bearing(path.at(0), path.at(LOOK_AHEAD));
   const zoom = window.innerWidth < 600 ? 15.6 : 16;
   const pitch = 67;
@@ -250,9 +251,12 @@ export function startRide(map: maplibregl.Map, o: RideOptions): Ride | null {
         t = 0;
       } else {
         t = v.time - o.start!;
+        // An advert reports its own clock (near 0): hold where we are.
+        if (t < -1 && lastF > 0) t = lastF * duration;
       }
     }
     const f = Math.min(Math.max(t / duration, 0), 1);
+    lastF = f;
     const d = f * path.total;
     const { here, want } = pose(d);
     // low-pass the bearing (time-constant ~0.8 s), so the camera turns gently

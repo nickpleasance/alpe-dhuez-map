@@ -112,13 +112,13 @@ export function openSheet(item: SheetItem, closed?: () => void, rideHooks?: Ride
 
   if (item.videoId) {
     const start = Math.max(0, Math.floor(item.start ?? 0));
-    video.hidden = false;
+    video.classList.remove('off');
     playVideo(video, item.videoId, start);
     ytLink.href = `https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}&t=${start}s`;
     ytLink.hidden = false;
   } else {
     stopVideo();
-    video.hidden = true;
+    video.classList.add('off');
     ytLink.hidden = true;
   }
 
