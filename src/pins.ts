@@ -479,25 +479,8 @@ export async function addPins(
     map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
   }
 
-  // Small pop-in (scale 0.8 -> 1) as the village pins appear at town zoom.
-  let wasTown = map.getZoom() >= TOWN_ZOOM;
-  let popAnim = 0;
-  const popIn = () => {
-    cancelAnimationFrame(popAnim);
-    const t0 = performance.now();
-    const step = () => {
-      const t = Math.min(1, (performance.now() - t0) / 220);
-      const s = 0.8 + 0.2 * (1 - (1 - t) ** 3);
-      for (const id of ['pins', 'pins-home-cluster', 'pins-cluster']) map.setLayoutProperty(id, 'icon-size', s);
-      if (t < 1) popAnim = requestAnimationFrame(step);
-    };
-    step();
-  };
-  map.on('zoomend', () => {
-    const isTown = map.getZoom() >= TOWN_ZOOM;
-    if (isTown && !wasTown) popIn();
-    wasTown = isTown;
-  });
+  // (Pins fade in at town zoom via the map's fadeDuration. A scale pop-in
+  // would need a layout change per frame, which re-lays out the whole source.)
 
   function openPin(pin: Pin) {
     if (openId === pin.id) {

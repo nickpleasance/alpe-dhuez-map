@@ -20,6 +20,7 @@ import { hydrateIcons } from './icons';
 import { addPins, closePinPopup, fetchPins, type PinLayer } from './pins';
 import { frameRoute, prefersReducedMotion, startRide, type Ride } from './ride';
 import { closeSheet, openSheet, prewarmVideo, setRideProgress, setRiding, sheetInsets } from './sheet';
+import { playerReady } from './video';
 
 type FC = GeoJSON.FeatureCollection<GeoJSON.Geometry, Record<string, any>>;
 type Feat = FC['features'][number];
@@ -108,78 +109,72 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--dock-h', `${Math.round(h)}px`);
 }).observe(dock);
 
-// Launch screen: fade out once the first full view has rendered, but never
-// hold it more than 2 s after the map first draws (far-off tiles on a slow
-// connection can keep 'load' waiting), nor 8 s in total.
+// Launch screen: stays up until everything heavy is done, so the map is smooth
+// from the first swipe: every tile of the opening view loaded ('load'), the
+// YouTube player booted in the background (it's ~1 MB of script that would
+// otherwise compete with your first pans), and the map settled ('idle').
+// Never longer than 15 s, whatever happens.
 const splash = document.getElementById('splash');
 const hideSplash = () => {
   if (!splash || splash.classList.contains('hide')) return;
   splash.classList.add('hide');
   setTimeout(() => splash.remove(), 600);
 };
-map.once('load', hideSplash);
-map.once('render', () => setTimeout(hideSplash, 2000));
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+(async () => {
+  await new Promise<void>((r) => map.once('load', () => r()));
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  if (!saveData) {
+    const [r, l] = await dataReady;
+    // the Télécentre is the highlighted one, so it's the likeliest first tap
+    const first =
+      l.features.find((f) => f.properties.name === TELECENTRE && f.properties.videoId) ??
+      r.features.find((f) => f.properties.videoId);
+    if (first) {
+      prewarmVideo(first.properties.videoId);
+      // ready + a moment for the player's own start-up work to finish
+      await Promise.race([playerReady().then(() => wait(800)), wait(7000)]);
+    }
+  }
+  await Promise.race([new Promise<void>((r) => map.once('idle', () => r())), wait(3000)]);
+  hideSplash();
+})();
+setTimeout(hideSplash, 15000);
 // Startup timing marks (DevTools > Performance, or performance.getEntriesByType('mark')).
 performance.mark('map-created');
 map.once('style.load', () => performance.mark('style-loaded'));
 map.once('render', () => performance.mark('first-render'));
 map.once('load', () => performance.mark('map-loaded'));
 
-// Once the map is fully in, boot the YouTube player in the background so the
-// first run tapped plays almost straight away. Skipped in data-saver mode.
-map.once('load', () => {
-  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-  if (saveData) return;
-  const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 1500));
-  idle(() => {
-    dataReady.then(([r, l]) => {
-      // the Télécentre is the highlighted one, so it's the likeliest first tap
-      const first =
-        l.features.find((f) => f.properties.name === TELECENTRE && f.properties.videoId) ??
-        r.features.find((f) => f.properties.videoId);
-      if (first) prewarmVideo(first.properties.videoId);
-    });
-  });
-});
-setTimeout(hideSplash, 8000);
 
 // ---------------------------------------------------------------------------
-// Smooth panning on phones. While the map moves: the glass panels drop their
-// backdrop blur (iOS would re-blur them every frame over the moving map) and
-// the map renders at 1.5x instead of 2x. Both come back ~200 ms after it stops.
+// Desktop: the glass panels drop their backdrop blur while the map moves (it
+// would be re-blurred every frame), and get it back ~200 ms after it stops.
+// Phones have no blur at all (style.css), so nothing happens there.
+// (Don't change the pixel ratio mid-move: that resizes the map, which cut
+// short every swipe on iPhone.)
 // ---------------------------------------------------------------------------
 
-const fullRatio = Math.min(window.devicePixelRatio || 1, 2);
 let settleTimer = 0;
 let moving = false;
 let probing = false; // frame() moves the camera invisibly to measure; ignore those
-let ratioChanging = false; // setPixelRatio() resizes the map, which fires move events itself
-function setRatio(r: number) {
-  if (map.getPixelRatio() === r) return;
-  ratioChanging = true;
-  try {
-    map.setPixelRatio(r);
-  } finally {
-    ratioChanging = false;
-  }
+if (!isPhone) {
+  map.on('movestart', () => {
+    if (probing) return;
+    clearTimeout(settleTimer);
+    if (moving) return;
+    moving = true;
+    document.body.classList.add('map-moving');
+  });
+  map.on('moveend', () => {
+    if (probing) return;
+    clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      moving = false;
+      document.body.classList.remove('map-moving');
+    }, 200);
+  });
 }
-map.on('movestart', () => {
-  if (probing || ratioChanging) return;
-  clearTimeout(settleTimer);
-  if (moving) return;
-  moving = true;
-  document.body.classList.add('map-moving');
-  if (isPhone && fullRatio > 1.5) setRatio(1.5);
-});
-map.on('moveend', () => {
-  if (probing || ratioChanging) return;
-  clearTimeout(settleTimer);
-  settleTimer = window.setTimeout(() => {
-    moving = false;
-    document.body.classList.remove('map-moving');
-    if (isPhone) setRatio(fullRatio);
-  }, 200);
-});
 
 // Offline + instant repeat visits: cache the app and every tile seen (public/sw.js).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

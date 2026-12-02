@@ -16,6 +16,11 @@ let queue: (() => void)[] = [];
 let listenTimer = 0;
 let revealTimer = 0;
 let waitingToReveal = false;
+let onReady: () => void = () => {};
+const readyPromise = new Promise<void>((r) => (onReady = r));
+
+/** Resolves once the background player has booted and answered. */
+export const playerReady = (): Promise<void> => readyPromise;
 
 /** YouTube player states: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued. */
 export const PLAYING = 1;
@@ -58,6 +63,7 @@ function onMessage(e: MessageEvent) {
   }
   if (!ready && (data.event === 'onReady' || data.event === 'initialDelivery' || data.event === 'infoDelivery')) {
     ready = true;
+    onReady();
     clearInterval(listenTimer);
     const q = queue;
     queue = [];
